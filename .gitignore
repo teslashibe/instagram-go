@@ -9,5 +9,5 @@ coverage.txt
 .worktrees/
 *.har
 *.har.gz
-cookies.json
-instagram-cookies*.json
+*cookies*.json
+*session*.json
