@@ -28,7 +28,7 @@ type PublishPhotoInput struct {
 	Width           int    `json:"width" jsonschema:"description=source width in pixels,minimum=1,required"`
 	Height          int    `json:"height" jsonschema:"description=source height in pixels,minimum=1,required"`
 	Caption         string `json:"caption,omitempty" jsonschema:"description=plain-text feed caption"`
-	IdempotencyKey  string `json:"idempotency_key" jsonschema:"description=stable caller key used to derive deterministic upload IDs,minLength=1,maxLength=128,required"`
+	IdempotencyKey  string `json:"idempotency_key" jsonschema:"description=stable caller key identifying this publish,minLength=1,maxLength=128,required"`
 }
 
 type PublishReelInput struct {
@@ -46,7 +46,7 @@ type PublishReelInput struct {
 	ThumbnailWidth  int    `json:"thumbnail_width" jsonschema:"description=thumbnail width in pixels,minimum=1,required"`
 	ThumbnailHeight int    `json:"thumbnail_height" jsonschema:"description=thumbnail height in pixels,minimum=1,required"`
 	Caption         string `json:"caption,omitempty" jsonschema:"description=plain-text Reel caption"`
-	IdempotencyKey  string `json:"idempotency_key" jsonschema:"description=stable caller key used to derive deterministic upload IDs,minLength=1,maxLength=128,required"`
+	IdempotencyKey  string `json:"idempotency_key" jsonschema:"description=stable caller key identifying this publish,minLength=1,maxLength=128,required"`
 }
 
 type PublishStoryInput struct {
@@ -64,7 +64,7 @@ type PublishStoryInput struct {
 	ThumbnailWidth  int    `json:"thumbnail_width" jsonschema:"description=thumbnail width in pixels,minimum=1,required"`
 	ThumbnailHeight int    `json:"thumbnail_height" jsonschema:"description=thumbnail height in pixels,minimum=1,required"`
 	Caption         string `json:"caption,omitempty" jsonschema:"description=plain-text Story caption"`
-	IdempotencyKey  string `json:"idempotency_key" jsonschema:"description=stable caller key used to derive deterministic upload IDs,minLength=1,maxLength=128,required"`
+	IdempotencyKey  string `json:"idempotency_key" jsonschema:"description=stable caller key identifying this publish,minLength=1,maxLength=128,required"`
 }
 
 func publishPhoto(ctx context.Context, c *instagram.Client, in PublishPhotoInput) (any, error) {
@@ -246,6 +246,22 @@ func classifiedPublishingTool(tool mcptool.Tool) mcptool.Tool {
 	return tool
 }
 
+type EditCaptionInput struct {
+	ConfirmMutation bool   `json:"confirm_mutation" jsonschema:"must be true to confirm changing a published post,required"`
+	MediaID         string `json:"media_id" jsonschema:"numeric media id of the published post,required"`
+	Caption         string `json:"caption" jsonschema:"replacement plain-text caption,maxLength=2200,required"`
+}
+
+func editCaption(ctx context.Context, c *instagram.Client, in EditCaptionInput) (any, error) {
+	if err := requireMutationConfirmation(in.ConfirmMutation); err != nil {
+		return nil, err
+	}
+	if err := c.EditCaption(ctx, in.MediaID, in.Caption); err != nil {
+		return nil, err
+	}
+	return map[string]string{"status": "ok", "media_id": in.MediaID}, nil
+}
+
 var publishingTools = []mcptool.Tool{
 	classifiedPublishingTool(mcptool.Define[*instagram.Client, PublishPhotoInput](
 		"instagram_publish_photo",
@@ -258,6 +274,12 @@ var publishingTools = []mcptool.Tool{
 		"Publish one confirmed, size-bounded MP4 Reel and JPEG thumbnail",
 		"PublishReel",
 		publishReel,
+	)),
+	classifiedPublishingTool(mcptool.Define[*instagram.Client, EditCaptionInput](
+		"instagram_edit_caption",
+		"Replace the caption of one confirmed published Instagram post",
+		"EditCaption",
+		editCaption,
 	)),
 	classifiedPublishingTool(mcptool.Define[*instagram.Client, PublishStoryInput](
 		"instagram_publish_story",

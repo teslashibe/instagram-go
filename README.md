@@ -91,7 +91,7 @@ Every method below talks to the web operations the Instagram web app used on 31 
 | Search | `Search`, `SearchUsers`, `SearchTypeaheadUsers`, `KeywordTypeahead`, `SearchPosts`, `SearchKeywordPosts`, `SearchReels`, `SearchAccounts` |
 | Account and lists | `GetCurrentAccount`, `GetAccountSettings`, `GetProfessionalAccountState`, `GetSavedCollections`, `GetNotifications`, `GetBlockedAccounts`, `GetCloseFriends` |
 | Messaging | `GetDirectInbox`, `GetDirectThread`, `SendDirectText` |
-| Account writes and publishing | `UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`, `PublishPhoto`, `PublishReel`, `PublishStory`, `DeleteMedia` |
+| Account writes and publishing | `UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`, `PublishPhoto`, `PublishReel`, `PublishStory`, `EditCaption`, `DeleteMedia` |
 | Session | `RateLimit`, `WaitForCooldown` |
 | MCP | `mcp.Provider` wraps the client as 74 tools; `meta/mcp` adds 13 tools for the Meta Graph API |
 
@@ -99,7 +99,11 @@ Messaging runs on the web operations: `GetDirectInbox` lists threads, `GetDirect
 
 `GetNotifications` lists recent notifications with their type, text, time and the account involved. `GetSavedCollections` lists the saved collections with cover posts. `GetBlockedAccounts` and `GetCloseFriends` read the settings pages the web app uses, which Instagram serves through its Bloks system.
 
-Account writes (`UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`) and publishing still send Instagram's mobile REST requests, which fail with a web session; they have unit tests against captured responses only. `GetCurrentAccount`, `GetAccountSettings` and `GetProfessionalAccountState` read the profile query when the mobile account route fails. `Login` still needs the social-login sidecar.
+Publishing uses the web app's own upload and configure calls and works with a web session. `PublishPhoto` takes a JPEG, `PublishReel` an MP4 (H.264) plus a JPEG cover, and each returns the media id and code; `EditCaption` replaces a post's caption and `DeleteMedia` removes a post, reel or story by media id. A reel's publish call is answered without a media id, so the client confirms the new reel from the profile's post grid before returning it. The calls run at human pace with the rest of the client, and a rejected or failed step reports which stage it failed at.
+
+`PublishStory` is built on the same upload pattern but has not been verified: Instagram's web app does not offer story creation to the account used for the live checks, so there was no request to compare against.
+
+Account writes (`UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`) still send Instagram's mobile REST requests, which fail with a web session; they have unit tests against captured responses only. `GetCurrentAccount`, `GetAccountSettings` and `GetProfessionalAccountState` read the profile query when the mobile account route fails. `Login` still needs the social-login sidecar.
 
 ### Highlights and long runs
 
@@ -108,7 +112,7 @@ Account writes (`UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings
 
 ### Not covered
 
-Starting a new direct conversation, the posts inside a saved collection, changing the blocked list or close friends, and posting or publishing media.
+Starting a new direct conversation, the posts inside a saved collection, changing the blocked list or close friends, multi-photo posts, and verified story publishing.
 
 ## Rate limiting
 

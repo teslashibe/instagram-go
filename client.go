@@ -160,7 +160,11 @@ func (c *Client) buildRequest(ctx context.Context, method, fullURL string, opts 
 	case opts.RawBody != nil:
 		bodyReader = bytes.NewReader(opts.RawBody)
 	case opts.FormBody != nil:
-		bodyReader = strings.NewReader(opts.FormBody.Encode())
+		encoded := opts.FormBody.Encode()
+		if opts.WebREST {
+			encoded = strings.ReplaceAll(encoded, "+", "%20")
+		}
+		bodyReader = strings.NewReader(encoded)
 		contentType = "application/x-www-form-urlencoded"
 	}
 

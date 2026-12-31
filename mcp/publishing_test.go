@@ -5,8 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,7 +17,7 @@ import (
 )
 
 func TestPublishingToolsAreSeparatelyClassifiedAndConfirmed(t *testing.T) {
-	for _, name := range []string{"instagram_publish_photo", "instagram_publish_reel", "instagram_publish_story"} {
+	for _, name := range []string{"instagram_publish_photo", "instagram_publish_reel", "instagram_publish_story", "instagram_edit_caption"} {
 		tool := findTool(t, name)
 		if !reflect.DeepEqual(tool.Tags, []string{"write", "publishing", "mutation"}) {
 			t.Errorf("%s tags = %#v", name, tool.Tags)
@@ -82,12 +84,25 @@ func TestPublishingToolRejectsOversizeAndInvalidBase64BeforeHTTP(t *testing.T) {
 	}
 }
 
-func TestPublishPhotoToolFailsClosedWithoutReviewedCapture(t *testing.T) {
+func TestPublishPhotoToolUploadsDecodedBytesOnWebRoutes(t *testing.T) {
 	raw := []byte("burner")
-	requests := 0
+	var paths []string
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-		requests++
-		return mcpJSONResponse(req, http.StatusOK, `{"status":"ok"}`), nil
+		if mcpIsBootstrap(req) {
+			return mcpBootstrapResponse(req)
+		}
+		paths = append(paths, req.URL.Path)
+		if strings.HasPrefix(req.URL.Path, "/rupload_igphoto/") {
+			body, _ := io.ReadAll(req.Body)
+			if string(body) != string(raw) || req.Header.Get("X-Entity-Length") != strconv.Itoa(len(raw)) {
+				t.Errorf("upload body = %q length header = %q", body, req.Header.Get("X-Entity-Length"))
+			}
+			return mcpJSONResponse(req, http.StatusOK, `{"status":"ok"}`), nil
+		}
+		if req.URL.Path == "/api/v1/media/configure/" {
+			return mcpJSONResponse(req, http.StatusOK, `{"status":"ok","media":{"pk":"999","code":"BURNER"}}`), nil
+		}
+		return mcpJSONResponse(req, http.StatusNotFound, `{}`), nil
 	})
 	input, err := json.Marshal(map[string]any{
 		"confirm_mutation": true,
@@ -103,12 +118,11 @@ func TestPublishPhotoToolFailsClosedWithoutReviewedCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = findTool(t, "instagram_publish_photo").Invoke(context.Background(), client, input)
-	var toolErr *mcptool.Error
-	if !errors.As(err, &toolErr) || toolErr.Code != "publishing_capture_required" {
-		t.Fatalf("error = %#v", err)
+	if err != nil {
+		t.Fatalf("publish error = %#v", err)
 	}
-	if requests != 0 {
-		t.Fatalf("capture-gated MCP publish made %d requests", requests)
+	if len(paths) != 2 || !strings.HasPrefix(paths[0], "/rupload_igphoto/") || paths[1] != "/api/v1/media/configure/" {
+		t.Fatalf("paths = %v", paths)
 	}
 }
 
