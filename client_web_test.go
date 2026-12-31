@@ -2,6 +2,7 @@ package instagram
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -704,5 +705,83 @@ func TestAccountReadsFallBackToProfileQuery(t *testing.T) {
 	professional, err := c.GetProfessionalAccountState(context.Background())
 	if err != nil || !professional.IsBusiness {
 		t.Fatalf("GetProfessionalAccountState = %#v, %v", professional, err)
+	}
+}
+
+func TestCollectUsersFromBloksTree(t *testing.T) {
+	body := []byte("{\"payload\":[[\"com.bloks.render\",{\"user\":{\"pk\":\"42\",\"username\":\"blocked_one\"}}],[\"opt\",[{\"igid\":\"77\",\"username\":\"friend_two\"},{\"pk\":5,\"full_name\":\"no username\"}]]]}")
+	users := collectUsers(body)
+	if len(users) != 2 || users[0].ID != "42" || users[0].Username != "blocked_one" || users[1].ID != "77" {
+		t.Fatalf("users = %#v", users)
+	}
+}
+
+func TestBloksUsersUsesWebSessionAndAppID(t *testing.T) {
+	transport := &webTransport{handler: func(rec recordedRequest) (int, string) {
+		if !strings.HasPrefix(rec.path, webBloksPath) {
+			t.Errorf("path = %q", rec.path)
+		}
+		return 200, "{\"payload\":[[{\"pk\":\"42\",\"username\":\"blocked_one\"}]]}"
+	}}
+	c := seededClient(t, transport)
+	users, err := c.GetBlockedAccounts(context.Background())
+	if err != nil || len(users) != 1 || users[0].Username != "blocked_one" {
+		t.Fatalf("GetBlockedAccounts = %#v, %v", users, err)
+	}
+	reqs := transport.requests()
+	if reqs[0].form.Get("lsd") != testLSD || reqs[0].form.Get("fb_dtsg") != testDTSG {
+		t.Fatalf("bloks form lacks the page tokens: %v", reqs[0].form)
+	}
+	if reqs[0].header.Get("X-FB-LSD") != "" {
+		t.Fatal("bloks request carried the GraphQL LSD header")
+	}
+}
+
+func TestCollectNotificationsFromActivityFeed(t *testing.T) {
+	data := json.RawMessage("{\"feed\":{\"edges\":[{\"node\":{\"id\":\"n1\",\"__typename\":\"ActivityStory\",\"user\":{\"pk\":\"9\",\"username\":\"liker\"},\"text\":\"liked your post\",\"timestamp\":1700000000}},{\"node\":{\"id\":\"n2\",\"user\":{\"pk\":\"10\",\"username\":\"other\"},\"timestamp\":1700000001}}]}}")
+	ns := collectNotifications(data)
+	if len(ns) != 2 || ns[0].ID != "n1" || ns[0].User.Username != "liker" || ns[0].Text != "liked your post" || ns[0].Timestamp != 1700000000 {
+		t.Fatalf("notifications = %#v", ns)
+	}
+	if ns[1].User.Username != "other" {
+		t.Fatalf("second = %#v", ns[1])
+	}
+}
+
+func TestCollectPostsFromSavedConnection(t *testing.T) {
+	data := json.RawMessage("{\"xdt_api__v1__saved_connection\":{\"edges\":[{\"node\":{\"media\":{\"pk\":\"7\",\"code\":\"ABC\",\"media_type\":1,\"caption\":{\"text\":\"x\"}}}}],\"page_info\":{\"end_cursor\":\"NEXT_SAVED\",\"has_next_page\":true}}}")
+	raws, next, more := collectPostNodes(data)
+	if len(raws) != 1 || !more || next != "NEXT_SAVED" {
+		t.Fatalf("posts=%d next=%q more=%v", len(raws), next, more)
+	}
+	p, err := parsePost(raws[0])
+	if err != nil || p.PK != "7" || p.Code != "ABC" {
+		t.Fatalf("post = %#v, %v", p, err)
+	}
+}
+
+func TestSavedPostsQueryAndCursor(t *testing.T) {
+	requests := 0
+	transport := &webTransport{handler: func(rec recordedRequest) (int, string) {
+		if rec.form.Get("fb_api_req_friendly_name") != opSavedPosts.FriendlyName {
+			t.Errorf("friendly = %q", rec.form.Get("fb_api_req_friendly_name"))
+		}
+		requests++
+		if requests == 1 {
+			return 200, "{\"data\":{\"edges\":[{\"node\":{\"media\":{\"pk\":\"7\",\"code\":\"ABC\",\"media_type\":1}}}],\"page_info\":{\"end_cursor\":\"NEXT_SAVED\",\"has_next_page\":true}}}"
+		}
+		if !strings.Contains(rec.form.Get("variables"), "\"after\":\"NEXT_SAVED\"") {
+			t.Errorf("second page variables = %s", rec.form.Get("variables"))
+		}
+		return 200, "{\"data\":{\"edges\":[],\"page_info\":{\"end_cursor\":null,\"has_next_page\":false}}}"
+	}}
+	c := seededClient(t, transport)
+	posts, cursor, err := collectPosts(context.Background(), c.GetSavedPosts().WithMaxPages(1))
+	if err != nil || len(posts) != 1 || cursor == "" {
+		t.Fatalf("first page = %d posts cursor=%q err=%v", len(posts), cursor, err)
+	}
+	second, _, err := collectPosts(context.Background(), c.GetSavedPosts().WithCursor(cursor).WithMaxPages(1))
+	if err != nil || len(second) != 0 || requests != 2 {
+		t.Fatalf("second page = %d err=%v requests=%d", len(second), err, requests)
 	}
 }

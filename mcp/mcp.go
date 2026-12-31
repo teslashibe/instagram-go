@@ -19,6 +19,7 @@ func (Provider) Tools() []mcptool.Tool {
 			len(publishingTools)+
 			len(searchTools)+
 			len(directTools)+
+			len(listTools)+
 			len(observabilityTools),
 	)
 	out = append(out, userTools...)
@@ -32,6 +33,7 @@ func (Provider) Tools() []mcptool.Tool {
 	out = append(out, publishingTools...)
 	out = append(out, searchTools...)
 	out = append(out, directTools...)
+	out = append(out, listTools...)
 	out = append(out, observabilityTools...)
 	return out
 }

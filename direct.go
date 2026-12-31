@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	directCursorVersion      = 1
-	directPageSize           = 20
-	directWriteTimeout       = 30 * time.Second
-	directInboxCursorSurface = "inbox"
-	directRetryTokenPrefix   = "direct-retry-v1."
+	directCursorVersion       = 1
+	directPageSize            = 20
+	directWriteTimeout        = 30 * time.Second
+	directInboxCursorSurface  = "inbox"
+	directThreadCursorSurface = "thread"
+	directRetryTokenPrefix    = "direct-retry-v1."
 )
 
 type DirectSendError struct {
@@ -71,153 +72,274 @@ func (c *Client) GetDirectInbox() *Iterator[*DirectThread] {
 			}
 			upstreamCursor = state.Cursor
 		}
-
-		q := url.Values{}
-		q.Set("limit", strconv.Itoa(directPageSize))
-		q.Set("thread_message_limit", "1")
-		q.Set("visual_message_return_type", "unseen")
-		q.Set("persistentBadging", "true")
+		vars := mergeVars(map[string]any{
+			"device_id_for_iris_subscription": newSearchSessionID(),
+		}, pv("IGDIsProfessionalAccountGK", false), pv("IGDPinnedThreadsRenderEnabledGK", true), map[string]any{"__relay_internal__pv__IGDMaxUnreadMessagesCountrelayprovider": 5}, pv("IGDThreadListActionsEnabledGK", true))
 		if upstreamCursor != "" {
-			q.Set("cursor", upstreamCursor)
+			vars["after"] = upstreamCursor
 		}
 		var resp struct {
-			Inbox struct {
-				Threads      []json.RawMessage `json:"threads"`
-				OldestCursor string            `json:"oldest_cursor"`
-				HasOlder     bool              `json:"has_older"`
-			} `json:"inbox"`
-			Status string `json:"status"`
+			Mailbox *struct {
+				Folders *struct {
+					Edges []struct {
+						Node json.RawMessage "json:\"node\""
+					} "json:\"edges\""
+					PageInfo struct {
+						EndCursor   string "json:\"end_cursor\""
+						HasNextPage bool   "json:\"has_next_page\""
+					} "json:\"page_info\""
+				} "json:\"threads_by_folder\""
+			} "json:\"get_slide_mailbox_for_iris_subscription\""
 		}
-		if err := c.doJSON(ctx, http.MethodGet, "/api/v1/direct_v2/inbox/", q, &requestOptions{Host: requestHostAPI}, &resp); err != nil {
+		if err := c.graphQL(ctx, opDirectInbox, vars, &resp, false, routeFeed); err != nil {
 			return Page[*DirectThread]{}, err
 		}
-		threads := make([]*DirectThread, 0, len(resp.Inbox.Threads))
-		for _, raw := range resp.Inbox.Threads {
-			thread, err := parseDirectThread(raw, c.cookies.DSUserID)
-			if err != nil {
-				return Page[*DirectThread]{}, err
+		threads := make([]*DirectThread, 0)
+		if resp.Mailbox != nil && resp.Mailbox.Folders != nil {
+			for _, e := range resp.Mailbox.Folders.Edges {
+				var node struct {
+					Thread *struct {
+						ID    string "json:\"id\""
+						FBID  string "json:\"thread_fbid\""
+						Title string "json:\"thread_title\""
+						Group bool   "json:\"is_group\""
+						Muted bool   "json:\"is_muted\""
+						Last  string "json:\"last_activity_timestamp_ms\""
+						Users []struct {
+							IGID string "json:\"igid\""
+							ID   string "json:\"id\""
+							Dict *struct {
+								Username string "json:\"username\""
+							} "json:\"user_dict\""
+						} "json:\"users\""
+						WithoutViewer []struct {
+							IGID string "json:\"igid\""
+							Dict *struct {
+								Username string "json:\"username\""
+							} "json:\"user_dict\""
+						} "json:\"usersWithoutViewer\""
+					} "json:\"as_ig_direct_thread\""
+				}
+				if err := json.Unmarshal(e.Node, &node); err != nil || node.Thread == nil || node.Thread.ID == "" {
+					continue
+				}
+				th := node.Thread
+				thread := &DirectThread{
+					ID: th.ID, ThreadFBID: th.FBID, Title: th.Title, IsGroup: th.Group, Muted: th.Muted,
+					LastActivityAt: parseMillis(th.Last), Raw: e.Node,
+				}
+				addUser := func(igid, id, username string) {
+					user := &User{ID: igid, Username: username}
+					if user.ID == "" {
+						user.ID = id
+					}
+					if user.ID != "" {
+						thread.Users = append(thread.Users, user)
+					}
+				}
+				for _, u := range th.Users {
+					if u.Dict != nil {
+						addUser(u.IGID, u.ID, u.Dict.Username)
+					} else {
+						addUser(u.IGID, u.ID, "")
+					}
+				}
+				for _, u := range th.WithoutViewer {
+					if u.Dict != nil {
+						addUser(u.IGID, "", u.Dict.Username)
+					} else {
+						addUser(u.IGID, "", "")
+					}
+				}
+				threads = append(threads, thread)
 			}
-			threads = append(threads, thread)
 		}
-		next, err := encodeDirectNextCursor(directInboxCursorSurface, "", resp.Inbox.OldestCursor, resp.Inbox.HasOlder)
+		next, err := encodeDirectNextCursor(directInboxCursorSurface, "", resp.Mailbox.Folders.PageInfo.EndCursor, resp.Mailbox.Folders.PageInfo.HasNextPage)
 		if err != nil {
-			return Page[*DirectThread]{}, fmt.Errorf("instagram: GetDirectInbox: encode cursor: %w", err)
+			return Page[*DirectThread]{}, err
 		}
-		return Page[*DirectThread]{Items: threads, NextCursor: next, HasMore: resp.Inbox.HasOlder}, nil
+		return Page[*DirectThread]{Items: threads, NextCursor: next, HasMore: resp.Mailbox.Folders.PageInfo.HasNextPage}, nil
 	})
 }
 
 func (c *Client) GetDirectThread(threadID string) *Iterator[*DirectItem] {
-	threadID = strings.TrimSpace(threadID)
 	return newIterator(func(ctx context.Context, cursor string) (Page[*DirectItem], error) {
-		if err := validateDirectID("threadID", threadID); err != nil {
-			return Page[*DirectItem]{}, fmt.Errorf("instagram: GetDirectThread: %w", err)
-		}
 		upstreamCursor := ""
 		if cursor != "" {
-			state, err := decodeDirectCursor(cursor, "thread", threadID)
+			state, err := decodeDirectCursor(cursor, directThreadCursorSurface, threadID)
 			if err != nil {
 				return Page[*DirectItem]{}, fmt.Errorf("instagram: GetDirectThread: %w", err)
 			}
 			upstreamCursor = state.Cursor
 		}
-		q := url.Values{}
-		q.Set("limit", strconv.Itoa(directPageSize))
-		q.Set("visual_message_return_type", "unseen")
-		if upstreamCursor != "" {
-			q.Set("cursor", upstreamCursor)
-		}
+		vars := mergeVars(map[string]any{
+			"min_uq_seq_id": nullableString(upstreamCursor),
+			"thread_fbid":   threadID,
+		}, pv("IGDEnableOffMsysChatThemesQE", false), map[string]any{"__relay_internal__pv__IGDInitialMessagePageCountrelayprovider": 20}, pv("IGDStoryReplyGroupingEnabled", false), pv("IGDHideSeenWhenReadReceiptsOffGK", false), pv("IGDSafetyNoticesWebEnabled", true))
 		var resp struct {
-			Thread struct {
-				Items        []json.RawMessage `json:"items"`
-				OldestCursor string            `json:"oldest_cursor"`
-				HasOlder     bool              `json:"has_older"`
-			} `json:"thread"`
-			Status string `json:"status"`
+			Thread *struct {
+				Thread *struct {
+					FBID     string "json:\"thread_fbid\""
+					ID       string "json:\"id\""
+					Title    string "json:\"thread_title\""
+					Messages *struct {
+						Edges []struct {
+							Node json.RawMessage "json:\"node\""
+						} "json:\"edges\""
+						PageInfo struct {
+							StartCursor string "json:\"start_cursor\""
+							EndCursor   string "json:\"end_cursor\""
+							HasNextPage bool   "json:\"has_next_page\""
+						} "json:\"page_info\""
+					} "json:\"slide_messages\""
+				} "json:\"as_ig_direct_thread\""
+			} "json:\"get_slide_thread_nullable\""
 		}
-		path := "/api/v1/direct_v2/threads/" + threadID + "/"
-		if err := c.doJSON(ctx, http.MethodGet, path, q, &requestOptions{Host: requestHostAPI}, &resp); err != nil {
+		if err := c.graphQL(ctx, opDirectThread, vars, &resp, false, routeFeed); err != nil {
 			return Page[*DirectItem]{}, err
 		}
-		items := make([]*DirectItem, 0, len(resp.Thread.Items))
-		for _, raw := range resp.Thread.Items {
-			item, err := parseDirectItem(raw, threadID, c.cookies.DSUserID)
-			if err != nil {
-				return Page[*DirectItem]{}, err
+		if resp.Thread == nil || resp.Thread.Thread == nil {
+			return Page[*DirectItem]{}, fmt.Errorf("%w: thread %q", ErrNotFound, threadID)
+		}
+		items := make([]*DirectItem, 0)
+		msgs := resp.Thread.Thread.Messages
+		if msgs != nil {
+			for _, e := range msgs.Edges {
+				var node struct {
+					ID        string "json:\"message_id\""
+					Fallback  string "json:\"id\""
+					Type      string "json:\"content_type\""
+					Text      string "json:\"text_body\""
+					Timestamp string "json:\"timestamp_ms\""
+					Offline   string "json:\"offline_threading_id\""
+					Sender    *struct {
+						IGID string "json:\"igid\""
+						ID   string "json:\"id\""
+					} "json:\"sender\""
+				}
+				if err := json.Unmarshal(e.Node, &node); err != nil || node.ID == "" && node.Fallback == "" {
+					continue
+				}
+				item := &DirectItem{ThreadID: threadID, ItemType: strings.ToLower(node.Type), Text: node.Text, Timestamp: parseMillis(node.Timestamp), ClientContext: node.Offline, Raw: e.Node}
+				if item.ID = node.ID; item.ID == "" {
+					item.ID = node.Fallback
+				}
+				if node.Sender != nil {
+					item.UserID = node.Sender.IGID
+					if item.UserID == "" {
+						item.UserID = node.Sender.ID
+					}
+					item.IsSentByViewer = item.UserID == c.cookies.DSUserID
+				}
+				items = append(items, item)
 			}
-			items = append(items, item)
 		}
-		next, err := encodeDirectNextCursor("thread", threadID, resp.Thread.OldestCursor, resp.Thread.HasOlder)
+		var next string
+		var err error
+		if msgs != nil && msgs.PageInfo.HasNextPage {
+			next, err = encodeDirectNextCursor(directThreadCursorSurface, threadID, msgs.PageInfo.StartCursor, true)
+		}
 		if err != nil {
-			return Page[*DirectItem]{}, fmt.Errorf("instagram: GetDirectThread: encode cursor: %w", err)
+			return Page[*DirectItem]{}, err
 		}
-		return Page[*DirectItem]{Items: items, NextCursor: next, HasMore: resp.Thread.HasOlder}, nil
+		return Page[*DirectItem]{Items: items, NextCursor: next, HasMore: msgs != nil && msgs.PageInfo.HasNextPage}, nil
 	})
 }
 
 func (c *Client) SendDirectText(ctx context.Context, in DirectTextRequest) (*DirectSendResult, error) {
 	recipientID := strings.TrimSpace(in.RecipientID)
 	text := in.Text
-	if err := validateDirectID("recipientID", recipientID); err != nil {
-		return nil, fmt.Errorf("instagram: SendDirectText: %w", err)
-	}
 	if strings.TrimSpace(text) == "" {
 		return nil, fmt.Errorf("instagram: SendDirectText: text must not be empty")
 	}
 	threadID := strings.TrimSpace(in.ThreadID)
-	clientContext := strings.TrimSpace(in.ClientContext)
-	retryToken := strings.TrimSpace(in.RetryToken)
-	if threadID != "" {
-		if err := validateDirectID("threadID", threadID); err != nil {
-			return nil, fmt.Errorf("instagram: SendDirectText: %w", err)
-		}
-		if clientContext == "" {
-			return nil, fmt.Errorf("instagram: SendDirectText: clientContext required when threadID is supplied")
-		}
-		if retryToken == "" {
-			return nil, fmt.Errorf("instagram: SendDirectText: retryToken required when threadID is supplied")
-		}
-		if err := c.validateDirectRetryToken(retryToken, recipientID, threadID, text, clientContext); err != nil {
-			return nil, fmt.Errorf("instagram: SendDirectText: %w", err)
-		}
-	} else if retryToken != "" {
-		return nil, fmt.Errorf("instagram: SendDirectText: threadID required when retryToken is supplied")
-	}
-	if clientContext == "" {
-		var err error
-		clientContext, err = newDirectClientContext()
-		if err != nil {
-			return nil, fmt.Errorf("instagram: SendDirectText: client context: %w", err)
-		}
-	}
-	if len(clientContext) > 128 {
-		return nil, fmt.Errorf("instagram: SendDirectText: clientContext exceeds 128 characters")
-	}
-
-	writeCtx, cancel := context.WithTimeout(ctx, directWriteTimeout)
-	defer cancel()
-
 	if threadID == "" {
-		var err error
-		threadID, err = c.createDirectThread(writeCtx, recipientID)
-		if err != nil {
-			return nil, &DirectSendError{ClientContext: clientContext, Err: err}
+		if err := validateDirectID("recipientID", recipientID); err != nil {
+			return nil, fmt.Errorf("instagram: SendDirectText: %w", err)
 		}
+		found, err := c.findDirectThread(ctx, recipientID)
+		if err != nil {
+			return nil, &DirectSendError{Err: err}
+		}
+		threadID = found
 	}
-	retryToken, err := c.newDirectRetryToken(recipientID, threadID, text, clientContext)
+	clientContext := strings.TrimSpace(in.ClientContext)
+	if clientContext == "" {
+		clientContext = directOfflineThreadingID(newSearchSessionID())
+	}
+	vars := map[string]any{
+		"ig_thread_igid":                threadID,
+		"offline_threading_id":          clientContext,
+		"recipient_igids":               nil,
+		"replied_to_client_context":     nil,
+		"replied_to_item_id":            nil,
+		"reply_to_message_id":           nil,
+		"sampled":                       nil,
+		"text":                          map[string]any{"sensitive_string_value": text},
+		"mentions":                      []any{},
+		"mentioned_user_ids":            []any{},
+		"commands":                      nil,
+		"forwarded_from_thread_id":      nil,
+		"is_forwarded_from_own_message": nil,
+		"send_attribution":              "igd_web_chat_tab:in_thread",
+	}
+	data, err := c.graphQLData(ctx, mutDirectTextSend, vars, true, routeFeed)
 	if err != nil {
 		return nil, &DirectSendError{ClientContext: clientContext, ThreadID: threadID, Err: err}
 	}
-	itemID, status, err := c.broadcastDirectText(writeCtx, threadID, text, clientContext)
-	if err != nil {
-		return nil, &DirectSendError{
-			ClientContext: clientContext, ThreadID: threadID, RetryToken: retryToken, Err: err,
-		}
-	}
+	itemID := findJSONString(data, "message_id")
 	return &DirectSendResult{
 		RecipientID: recipientID, ThreadID: threadID, ItemID: itemID,
-		ClientContext: clientContext, Status: status,
+		ClientContext: clientContext,
 	}, nil
+}
+
+func (c *Client) findDirectThread(ctx context.Context, recipientID string) (string, error) {
+	it := c.GetDirectInbox().WithMaxPages(1)
+	for it.Next(ctx) {
+		th := it.Item()
+		for _, u := range th.Users {
+			if u.ID == recipientID {
+				if th.ID != "" {
+					return th.ID, nil
+				}
+				return th.ThreadFBID, nil
+			}
+		}
+	}
+	if err := it.Err(); err != nil {
+		return "", err
+	}
+	return "", fmt.Errorf("%w: no direct thread with user %q in the inbox", ErrNotFound, recipientID)
+}
+
+func findJSONString(data json.RawMessage, key string) string {
+	var generic any
+	if json.Unmarshal(data, &generic) != nil {
+		return ""
+	}
+	var walk func(v any) string
+	walk = func(v any) string {
+		switch t := v.(type) {
+		case map[string]any:
+			if s, ok := t[key].(string); ok && s != "" {
+				return s
+			}
+			for _, val := range t {
+				if s := walk(val); s != "" {
+					return s
+				}
+			}
+		case []any:
+			for _, val := range t {
+				if s := walk(val); s != "" {
+					return s
+				}
+			}
+		}
+		return ""
+	}
+	return walk(generic)
 }
 
 func (c *Client) newDirectRetryToken(recipientID, threadID, text, clientContext string) (string, error) {
@@ -468,4 +590,15 @@ func directOfflineThreadingID(clientContext string) string {
 	sum := sha256.Sum256([]byte(clientContext))
 	n := binary.BigEndian.Uint64(sum[:8]) & ((1 << 63) - 1)
 	return strconv.FormatUint(n, 10)
+}
+
+func parseMillis(v string) int64 {
+	if v == "" {
+		return 0
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n / 1000
 }

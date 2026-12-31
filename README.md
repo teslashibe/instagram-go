@@ -89,11 +89,15 @@ Every method below talks to the web operations the Instagram web app used on 31 
 | Stories | `GetStoryTray`, `GetUserStories`, `GetReelsMedia`, `GetHighlights`, `MarkStorySeen` |
 | Hashtags and locations | `GetHashtag`, `GetHashtagPosts`, `GetHashtagTopPosts`, `GetHashtagClips`, `GetLocation`, `GetLocationPosts`, `GetLocationTopPosts` |
 | Search | `Search`, `SearchUsers`, `SearchTypeaheadUsers`, `KeywordTypeahead`, `SearchPosts`, `SearchKeywordPosts`, `SearchReels`, `SearchAccounts` |
-| Account, messaging and publishing | `GetCurrentAccount`, `GetAccountSettings`, `GetProfessionalAccountState`, `UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`, `GetDirectInbox`, `GetDirectThread`, `SendDirectText`, `PublishPhoto`, `PublishReel`, `PublishStory`, `DeleteMedia` |
+| Account and lists | `GetCurrentAccount`, `GetAccountSettings`, `GetProfessionalAccountState`, `GetSavedPosts`, `GetNotifications`, `GetBlockedAccounts`, `GetCloseFriends` |
+| Messaging | `GetDirectInbox`, `GetDirectThread`, `SendDirectText` |
+| Account writes and publishing | `UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`, `PublishPhoto`, `PublishReel`, `PublishStory`, `DeleteMedia` |
 | Session | `RateLimit`, `WaitForCooldown` |
-| MCP | `mcp.Provider` wraps the client as 70 tools; `meta/mcp` adds 13 tools for the Meta Graph API |
+| MCP | `mcp.Provider` wraps the client as 74 tools; `meta/mcp` adds 13 tools for the Meta Graph API |
 
-The account, messaging and publishing methods still send Instagram's mobile REST requests through the mobile request profile (`WithAPIHost`, `WithAPIUserAgent`, `WithAPIAppID` apply to them). With a web session, Instagram answers those routes with a generic failure, so `GetCurrentAccount`, `GetAccountSettings` and `GetProfessionalAccountState` read the same fields from the profile query when the mobile route fails. Account writes, direct message reads and sends, and publishing have unit tests against captured responses but do not work with a web session today. `Login` still needs the social-login sidecar.
+Messaging runs on the web operations: `GetDirectInbox` lists threads, `GetDirectThread` reads one thread's messages, and `SendDirectText` sends to a thread (or looks up the recipient's thread in the inbox first). Opening a brand-new conversation with someone who has no thread yet is not supported.
+
+Account writes (`UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`) and publishing still send Instagram's mobile REST requests, which fail with a web session; they have unit tests against captured responses only. `GetCurrentAccount`, `GetAccountSettings` and `GetProfessionalAccountState` read the profile query when the mobile account route fails. `Login` still needs the social-login sidecar.
 
 ### Highlights and long runs
 
@@ -102,7 +106,7 @@ The account, messaging and publishing methods still send Instagram's mobile REST
 
 ### Not covered
 
-Notifications, saved posts and collections, the blocked list and close friends.
+Starting a new direct conversation, changing the blocked list or close friends, and posting or publishing media.
 
 ## Rate limiting
 

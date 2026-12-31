@@ -208,6 +208,7 @@ type Story struct {
 
 type DirectThread struct {
 	ID             string        `json:"thread_id"`
+	ThreadFBID     string        `json:"thread_fbid,omitempty"`
 	Title          string        `json:"thread_title,omitempty"`
 	Users          []*User       `json:"users,omitempty"`
 	Items          []*DirectItem `json:"items,omitempty"`

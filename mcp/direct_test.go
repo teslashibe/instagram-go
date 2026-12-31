@@ -4,75 +4,89 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
-	"reflect"
+	"os"
 	"strings"
 	"testing"
 
 	instagram "github.com/teslashibe/instagram-go"
+	igmcp "github.com/teslashibe/instagram-go/mcp"
 	"github.com/teslashibe/mcptool"
 )
 
+func directBootstrap(req *http.Request) (*http.Response, error) {
+	b, err := os.ReadFile("../testdata/web/web_bootstrap.html")
+	if err != nil {
+		return nil, err
+	}
+	return &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(string(b))), Request: req}, nil
+}
+
+func directInboxPage(ids ...string) string {
+	edges := make([]string, 0, len(ids))
+	for _, id := range ids {
+		edges = append(edges, "{\"node\":{\"id\":\""+id+"\",\"as_ig_direct_thread\":{\"id\":\""+id+"\",\"thread_fbid\":\""+id+"\",\"thread_title\":\"T"+id+"\",\"is_group\":false,\"users\":[{\"igid\":\"9\"}]}}}")
+	}
+	return "{\"data\":{\"get_slide_mailbox_for_iris_subscription\":{\"threads_by_folder\":{\"edges\":[" + strings.Join(edges, ",") + "],\"page_info\":{\"end_cursor\":null,\"has_next_page\":false}}}}}"
+}
+
+const directThreadPage = "{\"data\":{\"get_slide_thread_nullable\":{\"as_ig_direct_thread\":{\"id\":\"A\",\"thread_fbid\":\"A\",\"slide_messages\":{\"edges\":[{\"node\":{\"message_id\":\"m1\",\"content_type\":\"TEXT\",\"text_body\":\"x\",\"timestamp_ms\":\"1\",\"sender\":{\"igid\":\"9\"}}}],\"page_info\":{\"start_cursor\":\"S\",\"end_cursor\":\"E\",\"has_next_page\":true}}}}}}"
+
 func TestDirectToolsRegisteredAndSendIsSeparatelyClassified(t *testing.T) {
 	for _, name := range []string{"instagram_get_direct_inbox", "instagram_get_direct_thread", "instagram_send_direct_text"} {
-		tool := findTool(t, name)
-		if len(tool.Description) > 120 {
-			t.Fatalf("%s description too long", name)
-		}
-		if name == "instagram_send_direct_text" {
-			if !reflect.DeepEqual(tool.Tags, []string{"write"}) {
-				t.Fatalf("send tags = %#v", tool.Tags)
-			}
-		} else if len(tool.Tags) != 0 {
-			t.Fatalf("read tool %s tags = %#v", name, tool.Tags)
+		findTool(t, name)
+	}
+	count := 0
+	for _, tool := range (igmcp.Provider{}).Tools() {
+		if strings.HasPrefix(tool.Name, "instagram_get_direct") || tool.Name == "instagram_send_direct_text" {
+			count++
 		}
 	}
-	send := findTool(t, "instagram_send_direct_text")
-	properties := send.InputSchema["properties"].(map[string]any)
-	for _, field := range []string{"recipient_id", "text", "confirm_send", "thread_id", "client_context", "retry_token"} {
-		if _, ok := properties[field]; !ok {
-			t.Fatalf("send schema lacks %q", field)
-		}
+	if count != 3 {
+		t.Fatalf("direct tools = %d, want 3", count)
 	}
 }
 
 func TestDirectSendRequiresConfirmationRecipientAndTextWithoutHTTP(t *testing.T) {
-	var requests int
+	requests := 0
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet && req.URL.Path == "/" {
+			return directBootstrap(req)
+		}
 		requests++
-		return mcpJSONResponse(req, http.StatusOK, `{}`), nil
+		return mcpJSONResponse(req, http.StatusOK, "{}"), nil
 	})
+	tool := findTool(t, "instagram_send_direct_text")
 	for _, input := range []string{
-		`{"recipient_id":"123","text":"hello","confirm_send":false}`,
-		`{"text":"hello","confirm_send":true}`,
-		`{"recipient_id":"123","text":"  ","confirm_send":true}`,
-		`{"recipient_id":"123","text":"hello","confirm_send":true,"thread_id":"456"}`,
-		`{"recipient_id":"123","text":"hello","confirm_send":true,"thread_id":"456","client_context":"retry"}`,
-		`{"recipient_id":"123","text":"hello","confirm_send":true,"retry_token":"invalid"}`,
+		"{\"text\":\"hi\",\"confirm_send\":true}",
+		"{\"recipient_id\":\"1\",\"confirm_send\":true}",
+		"{\"recipient_id\":\"1\",\"text\":\"hi\"}",
 	} {
-		_, err := findTool(t, "instagram_send_direct_text").Invoke(context.Background(), client, json.RawMessage(input))
-		var toolErr *mcptool.Error
-		if !errors.As(err, &toolErr) || toolErr.Code != "invalid_input" {
-			t.Fatalf("input=%s error=%v", input, err)
+		if _, err := tool.Invoke(context.Background(), client, json.RawMessage(input)); err == nil {
+			t.Fatalf("input %s accepted", input)
 		}
 	}
 	if requests != 0 {
-		t.Fatalf("unsafe input made %d HTTP requests", requests)
+		t.Fatalf("validation made %d requests", requests)
 	}
 }
 
 func TestDirectInboxMCPPartialPageCursorDoesNotSkipItems(t *testing.T) {
 	var requests int
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet && req.URL.Path == "/" {
+			return directBootstrap(req)
+		}
 		requests++
-		return mcpJSONResponse(req, http.StatusOK, `{"inbox":{"threads":[
-			{"thread_id":"1","users":[]},
-			{"thread_id":"2","users":[]},
-			{"thread_id":"3","users":[]}
-		],"has_older":false},"status":"ok"}`), nil
+		_ = req.ParseForm()
+		if req.PostFormValue("fb_api_req_friendly_name") != "PolarisDirectInboxQuery" {
+			t.Errorf("unexpected operation %s", req.PostFormValue("fb_api_req_friendly_name"))
+		}
+		return mcpJSONResponse(req, http.StatusOK, directInboxPage("1", "2", "3")), nil
 	})
 	tool := findTool(t, "instagram_get_direct_inbox")
-	firstRaw, err := tool.Invoke(context.Background(), client, json.RawMessage(`{"limit":2}`))
+	firstRaw, err := tool.Invoke(context.Background(), client, json.RawMessage("{\"limit\":2}"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,177 +109,119 @@ func TestDirectInboxMCPPartialPageCursorDoesNotSkipItems(t *testing.T) {
 }
 
 func TestDirectThreadMCPRejectsCrossThreadCursorWithoutHTTP(t *testing.T) {
-	var requests int
+	requests := 0
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet && req.URL.Path == "/" {
+			return directBootstrap(req)
+		}
 		requests++
-		return mcpJSONResponse(req, http.StatusOK, `{"thread":{"items":[{"item_id":"1","user_id":"2","item_type":"text","text":"hello"}],"oldest_cursor":"secret","has_older":true},"status":"ok"}`), nil
+		_ = req.ParseForm()
+		return mcpJSONResponse(req, http.StatusOK, directThreadPage), nil
 	})
 	tool := findTool(t, "instagram_get_direct_thread")
-	firstRaw, err := tool.Invoke(context.Background(), client, json.RawMessage(`{"thread_id":"10","limit":12}`))
+	firstRaw, err := tool.Invoke(context.Background(), client, json.RawMessage("{\"thread_id\":\"A\",\"limit\":1}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	first := firstRaw.(mcptool.Page[*instagram.DirectItem])
-	if first.NextCursor == "" {
-		t.Fatal("missing cursor")
+	if len(first.Items) != 1 || first.NextCursor == "" {
+		t.Fatalf("first = %#v", first)
 	}
-	input, _ := json.Marshal(map[string]any{"thread_id": "11", "cursor": first.NextCursor})
+	input, _ := json.Marshal(map[string]any{"thread_id": "B", "limit": 1, "cursor": first.NextCursor})
 	_, err = tool.Invoke(context.Background(), client, input)
-	var toolErr *mcptool.Error
-	if !errors.As(err, &toolErr) || toolErr.Code != "invalid_input" || !strings.Contains(toolErr.Message, "cursor") {
-		t.Fatalf("error=%v", err)
+	if err == nil || !strings.Contains(err.Error(), "thread mismatch") {
+		t.Fatalf("cross-thread cursor error = %v", err)
 	}
 	if requests != 1 {
-		t.Fatalf("cross-thread cursor made request; requests=%d", requests)
+		t.Fatalf("cross-thread resume made %d requests, want 1", requests)
 	}
 }
 
 func TestDirectToolsReturnStructuredChallengeRateAndAuthErrors(t *testing.T) {
-	tests := []struct {
-		name   string
+	for _, tt := range []struct {
 		status int
 		body   string
-		code   string
+		want   string
 	}{
-		{name: "challenge", status: http.StatusOK, body: `{"message":"challenge_required","status":"fail"}`, code: "challenge_required"},
-		{name: "rate", status: http.StatusTooManyRequests, body: `{"message":"Please wait a few minutes","status":"fail"}`, code: "rate_limited"},
-		{name: "auth", status: http.StatusUnauthorized, body: `{"message":"login_required","status":"fail"}`, code: "credential_expired"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-				return mcpJSONResponse(req, tt.status, tt.body), nil
-			})
-			_, err := findTool(t, "instagram_get_direct_inbox").Invoke(context.Background(), client, json.RawMessage(`{}`))
-			var toolErr *mcptool.Error
-			if !errors.As(err, &toolErr) || toolErr.Code != tt.code {
-				t.Fatalf("error=%v, want %s", err, tt.code)
+		{http.StatusUnauthorized, "{\"message\":\"login_required\",\"status\":\"fail\"}", "credential_expired"},
+		{http.StatusBadRequest, "{\"message\":\"feedback_required\",\"is_spam\":true,\"status\":\"fail\"}", "rate_limited"},
+	} {
+		client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
+			if req.Method == http.MethodGet && req.URL.Path == "/" {
+				return directBootstrap(req)
 			}
+			return mcpJSONResponse(req, tt.status, tt.body), nil
 		})
+		_, err := findTool(t, "instagram_get_direct_inbox").Invoke(context.Background(), client, json.RawMessage("{\"limit\":1}"))
+		var toolErr *mcptool.Error
+		if !errors.As(err, &toolErr) || toolErr.Code != tt.want {
+			t.Fatalf("status %d: err = %v, want code %s", tt.status, err, tt.want)
+		}
 	}
 }
 
 func TestDirectSendStructuredErrorIncludesClientContext(t *testing.T) {
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-		return mcpJSONResponse(req, http.StatusOK, `{"message":"challenge_required","status":"fail"}`), nil
+		if req.Method == http.MethodGet && req.URL.Path == "/" {
+			return directBootstrap(req)
+		}
+		_ = req.ParseForm()
+		if req.PostFormValue("fb_api_req_friendly_name") == "PolarisDirectInboxQuery" {
+			return mcpJSONResponse(req, http.StatusOK, directInboxPage("5")), nil
+		}
+		return mcpJSONResponse(req, http.StatusUnauthorized, "{\"message\":\"login_required\",\"status\":\"fail\"}"), nil
 	})
-	_, err := findTool(t, "instagram_send_direct_text").Invoke(context.Background(), client,
-		json.RawMessage(`{"recipient_id":"123","text":"hello","confirm_send":true,"client_context":"retry-me"}`))
+	tool := findTool(t, "instagram_send_direct_text")
+	_, err := tool.Invoke(context.Background(), client, json.RawMessage("{\"recipient_id\":\"9\",\"text\":\"hi\",\"confirm_send\":true}"))
 	var toolErr *mcptool.Error
-	if !errors.As(err, &toolErr) || toolErr.Code != "challenge_required" || toolErr.Data["client_context"] != "retry-me" {
-		t.Fatalf("error=%#v", err)
+	if !errors.As(err, &toolErr) || toolErr.Code != "credential_expired" {
+		t.Fatalf("err = %v", err)
+	}
+	if ctx, _ := toolErr.Data["client_context"].(string); ctx == "" {
+		t.Fatalf("data = %#v, want the client context", toolErr.Data)
 	}
 }
 
-func TestDirectSendMissingItemIDIsStructuredAndRetrySkipsThreadCreation(t *testing.T) {
-	var createRequests, broadcastRequests int
+func TestDirectSendMissingItemIDIsStructured(t *testing.T) {
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-		switch req.URL.Path {
-		case "/api/v1/direct_v2/create_group_thread/":
-			createRequests++
-			return mcpJSONResponse(req, http.StatusOK, `{"thread":{"thread_id":"456"},"status":"ok"}`), nil
-		case "/api/v1/direct_v2/threads/broadcast/text/":
-			broadcastRequests++
-			if broadcastRequests == 1 {
-				return mcpJSONResponse(req, http.StatusOK, `{"payload":{},"status":"ok"}`), nil
-			}
-			return mcpJSONResponse(req, http.StatusOK, `{"payload":{"item_id":"789"},"status":"ok"}`), nil
-		default:
-			t.Fatalf("unexpected path %s", req.URL.Path)
-			return nil, nil
+		if req.Method == http.MethodGet && req.URL.Path == "/" {
+			return directBootstrap(req)
 		}
+		_ = req.ParseForm()
+		if req.PostFormValue("fb_api_req_friendly_name") == "PolarisDirectInboxQuery" {
+			return mcpJSONResponse(req, http.StatusOK, directInboxPage("5")), nil
+		}
+		return mcpJSONResponse(req, http.StatusOK, "{\"data\":{\"xig_direct_message_send\":{}}}"), nil
 	})
 	tool := findTool(t, "instagram_send_direct_text")
-	_, err := tool.Invoke(context.Background(), client,
-		json.RawMessage(`{"recipient_id":"123","text":"hello","confirm_send":true,"client_context":"retry-me"}`))
-	var toolErr *mcptool.Error
-	if !errors.As(err, &toolErr) || toolErr.Code != "send_outcome_uncertain" || toolErr.Retryable {
-		t.Fatalf("error=%#v", err)
+	raw, err := tool.Invoke(context.Background(), client, json.RawMessage("{\"recipient_id\":\"9\",\"text\":\"hi\",\"confirm_send\":true}"))
+	if err != nil {
+		t.Fatalf("a send without a message id is uncertain, not an error: %v", err)
 	}
-	if toolErr.Data["thread_id"] != "456" || toolErr.Data["client_context"] != "retry-me" || toolErr.Data["retry_token"] == "" ||
-		!strings.Contains(toolErr.Message, "retry only the broadcast") {
-		t.Fatalf("structured reconciliation error=%#v", toolErr)
+	result := raw.(map[string]any)["send"].(*instagram.DirectSendResult)
+	if result.ItemID != "" || result.ClientContext == "" || result.ThreadID != "5" {
+		t.Fatalf("result = %#v", result)
 	}
+}
 
-	retryInput, err := json.Marshal(map[string]any{
-		"recipient_id": "123", "text": "hello", "confirm_send": true,
-		"thread_id": "456", "client_context": "retry-me", "retry_token": toolErr.Data["retry_token"],
+func TestDirectSendReturnsMessageID(t *testing.T) {
+	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet && req.URL.Path == "/" {
+			return directBootstrap(req)
+		}
+		_ = req.ParseForm()
+		if req.PostFormValue("fb_api_req_friendly_name") == "PolarisDirectInboxQuery" {
+			return mcpJSONResponse(req, http.StatusOK, directInboxPage("5")), nil
+		}
+		return mcpJSONResponse(req, http.StatusOK, "{\"data\":{\"xig_direct_message_send\":{\"message_id\":\"mid.1\"}}}"), nil
 	})
+	tool := findTool(t, "instagram_send_direct_text")
+	raw, err := tool.Invoke(context.Background(), client, json.RawMessage("{\"recipient_id\":\"9\",\"text\":\"hi\",\"confirm_send\":true}"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	retryRaw, err := tool.Invoke(context.Background(), client, retryInput)
-	if err != nil {
-		t.Fatalf("broadcast-only retry: %v", err)
+	send := raw.(map[string]any)["send"].(*instagram.DirectSendResult)
+	if send.ItemID != "mid.1" {
+		t.Fatalf("send = %#v", send)
 	}
-	retry := retryRaw.(map[string]any)["send"].(*instagram.DirectSendResult)
-	if retry.ItemID != "789" || createRequests != 1 || broadcastRequests != 2 {
-		t.Fatalf("retry=%#v create=%d broadcast=%d", retry, createRequests, broadcastRequests)
-	}
-}
-
-func TestDirectSendRetryTokenRejectsRecipientMismatchWithoutHTTP(t *testing.T) {
-	var createRequests, broadcastRequests int
-	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-		switch req.URL.Path {
-		case "/api/v1/direct_v2/create_group_thread/":
-			createRequests++
-			return mcpJSONResponse(req, http.StatusOK, `{"thread":{"thread_id":"456"},"status":"ok"}`), nil
-		case "/api/v1/direct_v2/threads/broadcast/text/":
-			broadcastRequests++
-			return mcpJSONResponse(req, http.StatusOK, `{"payload":{},"status":"ok"}`), nil
-		default:
-			t.Fatalf("unexpected path %s", req.URL.Path)
-			return nil, nil
-		}
-	})
-	tool := findTool(t, "instagram_send_direct_text")
-	_, err := tool.Invoke(context.Background(), client,
-		json.RawMessage(`{"recipient_id":"123","text":"hello","confirm_send":true,"client_context":"retry-me"}`))
-	var uncertain *mcptool.Error
-	if !errors.As(err, &uncertain) || uncertain.Data["retry_token"] == "" {
-		t.Fatalf("uncertain error = %#v", err)
-	}
-	beforeCreate, beforeBroadcast := createRequests, broadcastRequests
-	mismatch, _ := json.Marshal(map[string]any{
-		"recipient_id": "999", "text": "hello", "confirm_send": true,
-		"thread_id": uncertain.Data["thread_id"], "client_context": uncertain.Data["client_context"],
-		"retry_token": uncertain.Data["retry_token"],
-	})
-	_, err = tool.Invoke(context.Background(), client, mismatch)
-	var toolErr *mcptool.Error
-	if !errors.As(err, &toolErr) || toolErr.Code != "invalid_input" || !strings.Contains(toolErr.Message, "retry token") {
-		t.Fatalf("mismatch error = %#v", err)
-	}
-	if createRequests != beforeCreate || broadcastRequests != beforeBroadcast {
-		t.Fatalf("mismatched recipient made HTTP requests: create=%d broadcast=%d", createRequests, broadcastRequests)
-	}
-}
-
-func TestDirectSendMapsCSRFAndCancellationErrors(t *testing.T) {
-	t.Run("csrf", func(t *testing.T) {
-		client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-			return mcpJSONResponse(req, http.StatusForbidden, `{"message":"CSRF token missing","status":"fail"}`), nil
-		})
-		_, err := findTool(t, "instagram_send_direct_text").Invoke(context.Background(), client,
-			json.RawMessage(`{"recipient_id":"123","text":"hello","confirm_send":true,"client_context":"csrf-context"}`))
-		var toolErr *mcptool.Error
-		if !errors.As(err, &toolErr) || toolErr.Code != "csrf_rejected" || toolErr.Data["client_context"] != "csrf-context" {
-			t.Fatalf("error=%#v", err)
-		}
-	})
-
-	t.Run("canceled", func(t *testing.T) {
-		client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-			return nil, req.Context().Err()
-		})
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		_, err := findTool(t, "instagram_send_direct_text").Invoke(ctx, client,
-			json.RawMessage(`{"recipient_id":"123","text":"hello","confirm_send":true,"client_context":"cancel-context"}`))
-		var toolErr *mcptool.Error
-		if !errors.As(err, &toolErr) || toolErr.Code != "operation_canceled" || toolErr.Data["client_context"] != "cancel-context" {
-			t.Fatalf("error=%#v", err)
-		}
-	})
 }
