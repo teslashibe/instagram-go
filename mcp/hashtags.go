@@ -7,7 +7,6 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// GetHashtagInput is the typed input for instagram_get_hashtag.
 type GetHashtagInput struct {
 	Name string `json:"name" jsonschema:"description=hashtag name (without the leading #),required"`
 }
@@ -16,7 +15,6 @@ func getHashtag(ctx context.Context, c *instagram.Client, in GetHashtagInput) (a
 	return c.GetHashtag(ctx, in.Name)
 }
 
-// GetHashtagPostsInput is the typed input for instagram_get_hashtag_posts.
 type GetHashtagPostsInput struct {
 	Name  string `json:"name" jsonschema:"description=hashtag name (without the leading #),required"`
 	Limit int    `json:"limit,omitempty" jsonschema:"description=maximum recent posts to return,minimum=1,maximum=50,default=12"`
@@ -30,7 +28,6 @@ func getHashtagPosts(ctx context.Context, c *instagram.Client, in GetHashtagPost
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// GetHashtagTopPostsInput is the typed input for instagram_get_hashtag_top_posts.
 type GetHashtagTopPostsInput struct {
 	Name  string `json:"name" jsonschema:"description=hashtag name (without the leading #),required"`
 	Limit int    `json:"limit,omitempty" jsonschema:"description=maximum top-ranked posts to return,minimum=1,maximum=50,default=12"`
@@ -44,7 +41,6 @@ func getHashtagTopPosts(ctx context.Context, c *instagram.Client, in GetHashtagT
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// GetHashtagClipsInput is the typed input for instagram_get_hashtag_clips.
 type GetHashtagClipsInput struct {
 	Name  string `json:"name" jsonschema:"description=hashtag name (without the leading #),required"`
 	Limit int    `json:"limit,omitempty" jsonschema:"description=maximum reels to return,minimum=1,maximum=50,default=12"`
@@ -58,7 +54,6 @@ func getHashtagClips(ctx context.Context, c *instagram.Client, in GetHashtagClip
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// FollowHashtagInput is the typed input for instagram_follow_hashtag.
 type FollowHashtagInput struct {
 	Name string `json:"name" jsonschema:"description=hashtag name to follow (without the leading #),required"`
 }
@@ -70,7 +65,6 @@ func followHashtag(ctx context.Context, c *instagram.Client, in FollowHashtagInp
 	return map[string]any{"ok": true, "name": in.Name}, nil
 }
 
-// UnfollowHashtagInput is the typed input for instagram_unfollow_hashtag.
 type UnfollowHashtagInput struct {
 	Name string `json:"name" jsonschema:"description=hashtag name to unfollow (without the leading #),required"`
 }

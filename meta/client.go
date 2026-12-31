@@ -16,25 +16,18 @@ import (
 const (
 	DefaultGraphBaseURL = "https://graph.facebook.com"
 	DefaultOAuthBaseURL = "https://www.facebook.com"
-	// DefaultAPIVersion is isolated here so callers can override it as Meta
-	// advances versions without changing endpoint code.
-	DefaultAPIVersion  = "v23.0"
-	defaultTimeout     = 30 * time.Second
-	defaultMaxAttempts = 3
-	defaultRetryBase   = 250 * time.Millisecond
-	maxResponseBytes   = 16 * 1024 * 1024
+	DefaultAPIVersion   = "v23.0"
+	defaultTimeout      = 30 * time.Second
+	defaultMaxAttempts  = 3
+	defaultRetryBase    = 250 * time.Millisecond
+	maxResponseBytes    = 16 * 1024 * 1024
 )
 
-// Config contains only official Meta OAuth settings. It never accepts or
-// stores private Instagram cookies.
 type Config struct {
-	AppID       string
-	AppSecret   string
-	RedirectURI string
-	TokenStore  TokenStore
-	// GrantedScopes is the scope set to request when AuthorizationURL is called
-	// without an override. Actual grants are always read from /me/permissions
-	// and stored on Token.Scopes.
+	AppID              string
+	AppSecret          string
+	RedirectURI        string
+	TokenStore         TokenStore
 	GrantedScopes      []Scope
 	PageID             string
 	InstagramAccountID string
@@ -77,8 +70,6 @@ func WithAPIVersion(version string) Option {
 	}
 }
 
-// WithRetry configures retries for idempotent Graph reads. Mutations are
-// never automatically retried. Values below one disable retries.
 func WithRetry(maxAttempts int, base time.Duration) Option {
 	return func(c *Client) {
 		if maxAttempts < 1 {
@@ -91,7 +82,6 @@ func WithRetry(maxAttempts int, base time.Duration) Option {
 	}
 }
 
-// WithClock is intended for deterministic token-expiry tests.
 func WithClock(now func() time.Time) Option {
 	return func(c *Client) {
 		if now != nil {
@@ -100,8 +90,6 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
-// Client is an official Meta Graph/Marketing API client. It is safe for
-// concurrent use and has no dependency on the root cookie-auth Client.
 type Client struct {
 	appID           string
 	appSecret       string

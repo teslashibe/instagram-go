@@ -25,8 +25,6 @@ const (
 	directRetryTokenPrefix   = "direct-retry-v1."
 )
 
-// DirectSendError preserves the idempotency context for a failed or uncertain
-// send so callers can safely reconcile or retry the same logical broadcast.
 type DirectSendError struct {
 	ClientContext string
 	ThreadID      string
@@ -63,10 +61,6 @@ type directRetryState struct {
 	TextDigest    string `json:"text_digest"`
 }
 
-// GetDirectInbox iterates over threads in the authenticated viewer's primary
-// Direct inbox. Cursor values are versioned and opaque.
-//
-// Endpoint: GET i.instagram.com/api/v1/direct_v2/inbox/
 func (c *Client) GetDirectInbox() *Iterator[*DirectThread] {
 	return newIterator(func(ctx context.Context, cursor string) (Page[*DirectThread], error) {
 		upstreamCursor := ""
@@ -113,10 +107,6 @@ func (c *Client) GetDirectInbox() *Iterator[*DirectThread] {
 	})
 }
 
-// GetDirectThread iterates over items in a selected Direct thread. Cursors are
-// bound to threadID so a cursor cannot be replayed against another conversation.
-//
-// Endpoint: GET i.instagram.com/api/v1/direct_v2/threads/<thread_id>/
 func (c *Client) GetDirectThread(threadID string) *Iterator[*DirectItem] {
 	threadID = strings.TrimSpace(threadID)
 	return newIterator(func(ctx context.Context, cursor string) (Page[*DirectItem], error) {
@@ -165,13 +155,6 @@ func (c *Client) GetDirectThread(threadID string) *Iterator[*DirectItem] {
 	})
 }
 
-// SendDirectText creates/resolves a one-recipient thread and broadcasts a
-// plain-text item. The entire mutation is capped at 30 seconds. Thread creation
-// is never automatically retried; broadcast retries reuse the same client
-// context, mutation token, and offline threading ID. To retry an uncertain
-// broadcast without repeating non-idempotent thread creation, pass the
-// ThreadID, ClientContext, and RetryToken from DirectSendError. The authenticated
-// token binds those values to the original recipient and text.
 func (c *Client) SendDirectText(ctx context.Context, in DirectTextRequest) (*DirectSendResult, error) {
 	recipientID := strings.TrimSpace(in.RecipientID)
 	text := in.Text

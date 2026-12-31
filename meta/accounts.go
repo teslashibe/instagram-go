@@ -8,8 +8,6 @@ import (
 	"strings"
 )
 
-// ListPages returns Facebook Pages visible to the user and their linked
-// Instagram professional accounts. Page access tokens are never requested.
 func (c *Client) ListPages(ctx context.Context, options ListOptions) (Page[FacebookPage], error) {
 	path := "me/accounts"
 	q, binding, err := preparePageQuery(path, url.Values{
@@ -26,8 +24,6 @@ func (c *Client) ListPages(ctx context.Context, options ListOptions) (Page[Faceb
 	return finishPage(raw, binding)
 }
 
-// SelectInstagramBusinessAccount verifies the Page linkage before updating
-// the client's selected professional Instagram account.
 func (c *Client) SelectInstagramBusinessAccount(ctx context.Context, pageID, accountID string) (*InstagramBusinessAccount, error) {
 	pageID = strings.TrimSpace(pageID)
 	accountID = strings.TrimSpace(accountID)

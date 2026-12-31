@@ -1,0 +1,33 @@
+{
+ "data": {
+  "highlights": {
+   "edges": [
+    {
+     "node": {
+      "id": "highlight:18190000000000000",
+      "title": "Highlight",
+      "cover_media": {
+       "cropped_image_version": {
+        "url": "https://example.invalid/cover.jpg"
+       }
+      },
+      "user": {
+       "pk": "USER_PK",
+       "id": "USER_PK",
+       "username": "username",
+       "full_name": "Full Name",
+       "is_private": false,
+       "is_verified": false,
+       "profile_pic_url": "https://example.invalid/pic.jpg",
+       "is_unpublished": false
+      }
+     }
+    }
+   ],
+   "page_info": {
+    "end_cursor": null,
+    "has_next_page": false
+   }
+  }
+ }
+}

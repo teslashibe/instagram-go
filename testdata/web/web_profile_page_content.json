@@ -1,0 +1,41 @@
+{
+ "data": {
+  "user": {
+   "pk": "787132",
+   "username": "natgeo",
+   "full_name": "National Geographic",
+   "biography": "Step into wonder and find your inner explorer with National Geographic \ud83c\udf0e",
+   "follower_count": 266947940,
+   "following_count": 195,
+   "media_count": 32345,
+   "is_private": false,
+   "is_verified": true,
+   "is_business": true,
+   "has_chaining": true,
+   "account_type": 2,
+   "friendship_status": {
+    "following": true,
+    "blocking": false,
+    "is_feed_favorite": false,
+    "outgoing_request": false,
+    "followed_by": false,
+    "incoming_request": false,
+    "is_restricted": false,
+    "is_bestie": false,
+    "muting": false,
+    "is_muting_reel": false
+   },
+   "address_street": "",
+   "city_name": "",
+   "id": "787132",
+   "bio_links": [
+    {
+     "url": "https://example.invalid/"
+    }
+   ],
+   "profile_pic_url": "https://example.invalid/pic.jpg",
+   "external_url": "https://example.invalid/",
+   "fbid_v2": "17841400000000000"
+  }
+ }
+}

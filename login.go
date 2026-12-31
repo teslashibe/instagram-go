@@ -11,42 +11,21 @@ import (
 	"time"
 )
 
-// LoginParams configures a credential login via the social-login sidecar.
-//
-// Instagram gates login behind Bloks-encrypted, browser-only JavaScript that is
-// impractical to reproduce in a pure-Go client. Rather than reimplement it, we
-// delegate the interactive login to the headless-browser social-login sidecar
-// (see sidecars/social-login), which drives the real web login and returns the
-// session cookies. Those cookies are then used by the normal Client for all
-// API calls.
 type LoginParams struct {
 	Username string
 	Password string
 
-	// SidecarURL is the base URL of the social-login sidecar (e.g.
-	// "http://social-login:8090"). Required.
 	SidecarURL string
 
-	// ProxyURL, when set, is forwarded to the sidecar so the browser logs in
-	// from a residential egress (Instagram challenges datacenter IPs).
 	ProxyURL string
 
-	// VerificationCode is the email/SMS code for Instagram's login challenge
-	// (interposed from unfamiliar IPs). When empty, VerificationProvider is
-	// consulted after the challenge is detected.
 	VerificationCode string
 
-	// VerificationProvider, when set, is called to fetch the login challenge
-	// code on demand (e.g. read from the user's connected Gmail). It is only
-	// invoked if the sidecar reports a verification challenge and no
-	// VerificationCode was pre-supplied.
 	VerificationProvider func(ctx context.Context) (string, error)
 
-	// HTTPClient overrides the client used to talk to the sidecar. Optional.
 	HTTPClient *http.Client
 }
 
-// LoginResult holds the session minted by a credential login.
 type LoginResult struct {
 	Cookies  Cookies
 	FinalURL string
@@ -69,9 +48,6 @@ type sidecarLoginResponse struct {
 	Error     string            `json:"error"`
 }
 
-// Login performs a credential login through the social-login sidecar and
-// returns the resulting session cookies. The caller passes the cookies to New
-// to build an authenticated Client.
 func Login(ctx context.Context, p LoginParams) (LoginResult, error) {
 	if p.Username == "" || p.Password == "" {
 		return LoginResult{}, fmt.Errorf("%w: username and password required", ErrInvalidAuth)
@@ -97,8 +73,6 @@ func Login(ctx context.Context, p LoginParams) (LoginResult, error) {
 		return LoginResult{}, err
 	}
 
-	// Instagram interposes an email/SMS code challenge from unfamiliar IPs. If
-	// the sidecar reports one and we have a way to fetch the code, submit it.
 	if !out.OK && isChallenge(out) && p.VerificationCode == "" && p.VerificationProvider != nil {
 		code, perr := p.VerificationProvider(ctx)
 		if perr != nil {
@@ -152,7 +126,6 @@ func Login(ctx context.Context, p LoginParams) (LoginResult, error) {
 	return LoginResult{Cookies: cookies, FinalURL: out.FinalURL}, nil
 }
 
-// callSidecar performs one POST /login round-trip and decodes the response.
 func callSidecar(ctx context.Context, httpClient *http.Client, endpoint string, body sidecarLoginRequest) (sidecarLoginResponse, error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -178,8 +151,6 @@ func callSidecar(ctx context.Context, httpClient *http.Client, endpoint string, 
 	return out, nil
 }
 
-// isChallenge reports whether the sidecar response indicates a verification
-// challenge (email/SMS code) rather than a hard auth failure.
 func isChallenge(out sidecarLoginResponse) bool {
 	if out.Challenge {
 		return true

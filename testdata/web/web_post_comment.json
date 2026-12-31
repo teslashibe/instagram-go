@@ -1,0 +1,14 @@
+{
+ "data": {
+  "xig_comment_create": {
+   "__typename": "XIGCommentCreateMutationSuccessResponse",
+   "comment": {
+    "created_at": 1798752966,
+    "pk": "COMMENT_PK",
+    "id": "COMMENT_PK",
+    "text": "Great shot!",
+    "user": {"pk": "VIEWER", "id": "VIEWER", "username": "viewer"}
+   }
+  }
+ }
+}

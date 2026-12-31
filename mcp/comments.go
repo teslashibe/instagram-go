@@ -7,7 +7,6 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// GetCommentsInput is the typed input for instagram_get_comments.
 type GetCommentsInput struct {
 	MediaPK string `json:"media_pk" jsonschema:"description=numeric post ID (Post.PK),required"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"description=maximum top-level comments to return,minimum=1,maximum=50,default=12"`
@@ -21,7 +20,6 @@ func getComments(ctx context.Context, c *instagram.Client, in GetCommentsInput) 
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// GetCommentRepliesInput is the typed input for instagram_get_comment_replies.
 type GetCommentRepliesInput struct {
 	MediaPK  string `json:"media_pk" jsonschema:"description=numeric post ID (Post.PK),required"`
 	ParentID string `json:"parent_id" jsonschema:"description=parent comment ID to fetch replies under,required"`
@@ -36,7 +34,6 @@ func getCommentReplies(ctx context.Context, c *instagram.Client, in GetCommentRe
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// GetLikersInput is the typed input for instagram_get_likers.
 type GetLikersInput struct {
 	MediaPK string `json:"media_pk" jsonschema:"description=numeric post ID (Post.PK),required"`
 }
@@ -49,7 +46,6 @@ func getLikers(ctx context.Context, c *instagram.Client, in GetLikersInput) (any
 	return mcptool.PageOf(res, "", maxLimit), nil
 }
 
-// GetCommentLikersInput is the typed input for instagram_get_comment_likers.
 type GetCommentLikersInput struct {
 	MediaPK   string `json:"media_pk" jsonschema:"description=numeric post ID (Post.PK),required"`
 	CommentID string `json:"comment_id" jsonschema:"description=comment ID whose likers to fetch,required"`
@@ -63,7 +59,6 @@ func getCommentLikers(ctx context.Context, c *instagram.Client, in GetCommentLik
 	return mcptool.PageOf(res, "", maxLimit), nil
 }
 
-// PostCommentInput is the typed input for instagram_post_comment.
 type PostCommentInput struct {
 	MediaPK string `json:"media_pk" jsonschema:"description=numeric post ID to comment on,required"`
 	Text    string `json:"text" jsonschema:"description=comment body (plain text),required"`
@@ -82,7 +77,6 @@ func postComment(ctx context.Context, c *instagram.Client, in PostCommentInput) 
 	return out, nil
 }
 
-// LikeCommentInput is the typed input for instagram_like_comment.
 type LikeCommentInput struct {
 	CommentID string `json:"comment_id" jsonschema:"description=comment ID to like,required"`
 }
@@ -94,7 +88,6 @@ func likeComment(ctx context.Context, c *instagram.Client, in LikeCommentInput) 
 	return map[string]any{"ok": true, "comment_id": in.CommentID}, nil
 }
 
-// UnlikeCommentInput is the typed input for instagram_unlike_comment.
 type UnlikeCommentInput struct {
 	CommentID string `json:"comment_id" jsonschema:"description=comment ID to unlike,required"`
 }
@@ -106,7 +99,6 @@ func unlikeComment(ctx context.Context, c *instagram.Client, in UnlikeCommentInp
 	return map[string]any{"ok": true, "comment_id": in.CommentID}, nil
 }
 
-// DeleteCommentInput is the typed input for instagram_delete_comment.
 type DeleteCommentInput struct {
 	MediaPK   string `json:"media_pk" jsonschema:"description=numeric post ID the comment belongs to,required"`
 	CommentID string `json:"comment_id" jsonschema:"description=comment ID to delete (must be authored by the viewer or on the viewer's post),required"`
@@ -119,7 +111,6 @@ func deleteComment(ctx context.Context, c *instagram.Client, in DeleteCommentInp
 	return map[string]any{"ok": true, "media_pk": in.MediaPK, "comment_id": in.CommentID}, nil
 }
 
-// LikePostInput is the typed input for instagram_like_post.
 type LikePostInput struct {
 	MediaPK string `json:"media_pk" jsonschema:"description=numeric post ID to like,required"`
 }
@@ -131,7 +122,6 @@ func likePost(ctx context.Context, c *instagram.Client, in LikePostInput) (any, 
 	return map[string]any{"ok": true, "media_pk": in.MediaPK}, nil
 }
 
-// UnlikePostInput is the typed input for instagram_unlike_post.
 type UnlikePostInput struct {
 	MediaPK string `json:"media_pk" jsonschema:"description=numeric post ID to unlike,required"`
 }
@@ -143,7 +133,6 @@ func unlikePost(ctx context.Context, c *instagram.Client, in UnlikePostInput) (a
 	return map[string]any{"ok": true, "media_pk": in.MediaPK}, nil
 }
 
-// SavePostInput is the typed input for instagram_save_post.
 type SavePostInput struct {
 	MediaPK string `json:"media_pk" jsonschema:"description=numeric post ID to save to the viewer's collection,required"`
 }
@@ -155,7 +144,6 @@ func savePost(ctx context.Context, c *instagram.Client, in SavePostInput) (any, 
 	return map[string]any{"ok": true, "media_pk": in.MediaPK}, nil
 }
 
-// UnsavePostInput is the typed input for instagram_unsave_post.
 type UnsavePostInput struct {
 	MediaPK string `json:"media_pk" jsonschema:"description=numeric post ID to remove from the viewer's saved collection,required"`
 }

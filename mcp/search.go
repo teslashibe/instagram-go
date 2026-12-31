@@ -12,7 +12,6 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// SearchInput is the typed input for instagram_search.
 type SearchInput struct {
 	Query string `json:"query" jsonschema:"description=free-text query; returns blended users, hashtags, and places,required"`
 }
@@ -21,7 +20,6 @@ func search(ctx context.Context, c *instagram.Client, in SearchInput) (any, erro
 	return c.Search(ctx, in.Query)
 }
 
-// SearchPostsInput is the typed input for instagram_search_posts.
 type SearchPostsInput struct {
 	Query  string `json:"query" jsonschema:"description=keyword query used to find matching posts,required"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"description=maximum posts to return,minimum=1,maximum=50,default=12"`
@@ -32,14 +30,13 @@ func searchPosts(ctx context.Context, c *instagram.Client, in SearchPostsInput) 
 	if strings.TrimSpace(in.Query) == "" {
 		return nil, invalidSearchQueryError()
 	}
-	page, err := collectSearchPage(ctx, c.SearchPosts(in.Query), in.Cursor, in.Limit)
+	page, err := collectSearchPage(ctx, c.SearchPosts(in.Query), in.Cursor, in.Limit, strings.TrimSpace(in.Query))
 	if err != nil {
 		return nil, searchToolError(err)
 	}
 	return page, nil
 }
 
-// SearchReelsInput is the typed input for instagram_search_reels.
 type SearchReelsInput struct {
 	Query  string `json:"query" jsonschema:"description=keyword query used to find matching reels,required"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"description=maximum reels to return,minimum=1,maximum=50,default=12"`
@@ -74,8 +71,6 @@ func searchReels(ctx context.Context, c *instagram.Client, in SearchReelsInput) 
 	}, nil
 }
 
-// SearchKeywordPostsInput is the typed input for
-// instagram_search_keyword_posts.
 type SearchKeywordPostsInput struct {
 	Query  string `json:"query" jsonschema:"description=keyword query used for Instagram's web GraphQL search,required"`
 	Cursor string `json:"cursor,omitempty" jsonschema:"description=opaque next_cursor from a previous response"`
@@ -103,7 +98,6 @@ func searchKeywordPosts(ctx context.Context, c *instagram.Client, in SearchKeywo
 	}, nil
 }
 
-// SearchAccountsInput is the typed input for instagram_search_accounts.
 type SearchAccountsInput struct {
 	Query string `json:"query" jsonschema:"description=account name or username query,required"`
 }
@@ -119,8 +113,6 @@ func searchAccounts(ctx context.Context, c *instagram.Client, in SearchAccountsI
 	return result, nil
 }
 
-// SearchTypeaheadUsersInput is the typed input for
-// instagram_search_typeahead_users.
 type SearchTypeaheadUsersInput struct {
 	Query string `json:"query" jsonschema:"description=partial account name or username,required"`
 	Count int    `json:"count,omitempty" jsonschema:"description=maximum account suggestions,minimum=1,maximum=50,default=30"`
@@ -141,7 +133,6 @@ func searchTypeaheadUsers(ctx context.Context, c *instagram.Client, in SearchTyp
 	return result, nil
 }
 
-// KeywordTypeaheadInput is the typed input for instagram_keyword_typeahead.
 type KeywordTypeaheadInput struct {
 	Query string `json:"query" jsonschema:"description=partial keyword used to suggest Instagram accounts,required"`
 }
@@ -161,17 +152,18 @@ const searchPageCursorPrefix = "mcp-search-v1."
 
 type searchPageCursor struct {
 	Version    int    `json:"v"`
+	Query      string `json:"query"`
 	PageCursor string `json:"page_cursor,omitempty"`
 	Offset     int    `json:"offset"`
 }
 
-// collectSearchPage returns at most one upstream page. When limit ends inside
-// that page, the MCP cursor records its starting cursor and the consumed
-// offset, allowing the next call to replay the page without skipping items.
-func collectSearchPage[T any](ctx context.Context, it *instagram.Iterator[T], cursor string, limit int) (mcptool.Page[T], error) {
-	pageCursor, offset, err := decodeSearchPageCursor(cursor)
+func collectSearchPage[T any](ctx context.Context, it *instagram.Iterator[T], cursor string, limit int, query string) (mcptool.Page[T], error) {
+	pageCursor, offset, boundQuery, err := decodeSearchPageCursor(cursor)
 	if err != nil {
 		return mcptool.Page[T]{}, err
+	}
+	if boundQuery != "" && boundQuery != query {
+		return mcptool.Page[T]{}, invalidSearchCursorError("cursor query mismatch")
 	}
 	if pageCursor != "" {
 		it.WithCursor(pageCursor)
@@ -198,7 +190,7 @@ func collectSearchPage[T any](ctx context.Context, it *instagram.Iterator[T], cu
 		NextCursor: it.Cursor(),
 	}
 	if end < len(items) {
-		page.NextCursor, err = encodeSearchPageCursor(pageCursor, end)
+		page.NextCursor, err = encodeSearchPageCursor(query, pageCursor, end)
 		if err != nil {
 			return mcptool.Page[T]{}, err
 		}
@@ -207,9 +199,10 @@ func collectSearchPage[T any](ctx context.Context, it *instagram.Iterator[T], cu
 	return page, nil
 }
 
-func encodeSearchPageCursor(pageCursor string, offset int) (string, error) {
+func encodeSearchPageCursor(query, pageCursor string, offset int) (string, error) {
 	raw, err := json.Marshal(searchPageCursor{
 		Version:    1,
+		Query:      query,
 		PageCursor: pageCursor,
 		Offset:     offset,
 	})
@@ -219,25 +212,25 @@ func encodeSearchPageCursor(pageCursor string, offset int) (string, error) {
 	return searchPageCursorPrefix + base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
-func decodeSearchPageCursor(cursor string) (pageCursor string, offset int, err error) {
+func decodeSearchPageCursor(cursor string) (pageCursor string, offset int, boundQuery string, err error) {
 	if !strings.HasPrefix(cursor, searchPageCursorPrefix) {
-		return cursor, 0, nil
+		return cursor, 0, "", nil
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(cursor, searchPageCursorPrefix))
 	if err != nil {
-		return "", 0, invalidSearchCursorError("invalid encoding")
+		return "", 0, "", invalidSearchCursorError("invalid encoding")
 	}
 	var state searchPageCursor
 	if err := json.Unmarshal(raw, &state); err != nil {
-		return "", 0, invalidSearchCursorError("invalid payload")
+		return "", 0, "", invalidSearchCursorError("invalid payload")
 	}
-	if state.Version != 1 || state.Offset <= 0 {
-		return "", 0, invalidSearchCursorError("invalid state")
+	if state.Version != 1 || state.Offset <= 0 || strings.TrimSpace(state.Query) == "" {
+		return "", 0, "", invalidSearchCursorError("invalid state")
 	}
-	if strings.TrimSpace(state.PageCursor) == "" {
-		return "", 0, invalidSearchCursorError("missing page cursor")
+	if state.PageCursor != "" && strings.TrimSpace(state.PageCursor) == "" {
+		return "", 0, "", invalidSearchCursorError("missing page cursor")
 	}
-	return state.PageCursor, state.Offset, nil
+	return state.PageCursor, state.Offset, state.Query, nil
 }
 
 func invalidSearchQueryError() error {

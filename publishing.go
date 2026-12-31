@@ -18,17 +18,10 @@ import (
 	"time"
 )
 
-// PublishingCaptureVersion identifies the reviewed live burner capture compiled
-// into the SDK. It intentionally remains empty while the repository contains
-// only draft/offline fixtures: all publishing methods fail closed before
-// consuming a stream or making an HTTP request. A future implementation may set
-// this only in the same change that commits the reviewed, date-stamped capture.
 const PublishingCaptureVersion = ""
 
 const publishingDraftVersion = "2026-08-01-draft-v1"
 
-// PublishedMediaKind identifies the captured configure/delete contract for a
-// created media item.
 type PublishedMediaKind string
 
 const (
@@ -37,8 +30,6 @@ const (
 	PublishedMediaStory PublishedMediaKind = "story"
 )
 
-// UploadSource describes a bounded media stream. Size is the exact decoded byte
-// length, not a base64 length. Reader is consumed once by a publish call.
 type UploadSource struct {
 	Reader   io.Reader
 	Filename string
@@ -49,15 +40,12 @@ type UploadSource struct {
 	Duration time.Duration
 }
 
-// PublishPhotoInput is the typed input for a single-image feed publication.
 type PublishPhotoInput struct {
 	Media          UploadSource
 	Caption        string
 	IdempotencyKey string
 }
 
-// PublishReelInput is the typed input for a Reel. Thumbnail is required because
-// the captured Reel contract contains a separate thumbnail upload.
 type PublishReelInput struct {
 	Media          UploadSource
 	Thumbnail      UploadSource
@@ -65,8 +53,6 @@ type PublishReelInput struct {
 	IdempotencyKey string
 }
 
-// PublishStoryInput is the typed input for a video Story. Thumbnail is required.
-// Photo Story publishing is deliberately absent until separately captured.
 type PublishStoryInput struct {
 	Media          UploadSource
 	Thumbnail      *UploadSource
@@ -74,8 +60,6 @@ type PublishStoryInput struct {
 	IdempotencyKey string
 }
 
-// PublishResult identifies exactly one created media item and the deterministic
-// identifiers used across upload, processing, and configure stages.
 type PublishResult struct {
 	MediaID  string             `json:"media_id"`
 	Code     string             `json:"code,omitempty"`
@@ -84,8 +68,6 @@ type PublishResult struct {
 	Kind     PublishedMediaKind `json:"kind"`
 }
 
-// PublishError reports the safe protocol stage and deterministic identifiers
-// involved in a failure. It never retains media bytes, captions, or credentials.
 type PublishError struct {
 	Stage      string
 	UploadID   string
@@ -124,7 +106,6 @@ type preparedUpload struct {
 	clientID   string
 }
 
-// PublishPhoto uploads and configures one feed photo.
 func (c *Client) PublishPhoto(ctx context.Context, in PublishPhotoInput) (*PublishResult, error) {
 	if err := c.ensurePublishingCapture(); err != nil {
 		return nil, err
@@ -143,8 +124,6 @@ func (c *Client) PublishPhoto(ctx context.Context, in PublishPhotoInput) (*Publi
 	return c.configurePublishedMedia(ctx, "photo", "/api/v1/media/configure/", media, form)
 }
 
-// PublishReel uploads a video and its thumbnail, waits for captured media
-// processing states, and configures one Reel.
 func (c *Client) PublishReel(ctx context.Context, in PublishReelInput) (*PublishResult, error) {
 	if err := c.ensurePublishingCapture(); err != nil {
 		return nil, err
@@ -173,8 +152,6 @@ func (c *Client) PublishReel(ctx context.Context, in PublishReelInput) (*Publish
 	return c.configurePublishedMedia(ctx, "reel", "/api/v1/media/configure_to_clips/", media, form)
 }
 
-// PublishStory publishes one video Story using the captured thumbnail and
-// processing/status contracts before configure.
 func (c *Client) PublishStory(ctx context.Context, in PublishStoryInput) (*PublishResult, error) {
 	if err := c.ensurePublishingCapture(); err != nil {
 		return nil, err
@@ -191,8 +168,6 @@ func (c *Client) PublishStory(ctx context.Context, in PublishStoryInput) (*Publi
 	}
 	thumb, err := c.prepareRelatedImage("story_thumbnail", in.IdempotencyKey, *in.Thumbnail, media)
 	if err != nil {
-		// Both assets must pass local validation and bounded reads before the
-		// first mutation. A bad thumbnail must never strand an accepted video.
 		return nil, err
 	}
 	if err := c.uploadAsset(ctx, media, "2", media.uploadID); err != nil {
@@ -210,9 +185,6 @@ func (c *Client) PublishStory(ctx context.Context, in PublishStoryInput) (*Publi
 	return c.configurePublishedMedia(ctx, "story", "/api/v1/media/configure_to_story/", media, form)
 }
 
-// DeleteMedia deletes exactly one caller-supplied media ID using the per-kind
-// deletion discriminator established by the reviewed capture. It exists for
-// burner verification cleanup and deliberately does not enumerate account data.
 func (c *Client) DeleteMedia(ctx context.Context, mediaID string, kind PublishedMediaKind) error {
 	if err := c.ensurePublishingCapture(); err != nil {
 		return err

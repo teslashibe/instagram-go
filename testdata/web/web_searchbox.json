@@ -1,0 +1,44 @@
+{
+ "data": {
+  "xdt_api__v1__fbsearch__topsearch_connection": {
+   "users": [
+    {
+     "position": 0,
+     "user": {
+      "pk": "USER_PK",
+      "id": "USER_PK",
+      "username": "username",
+      "full_name": "Full Name",
+      "is_private": false,
+      "is_verified": false,
+      "profile_pic_url": "https://example.invalid/pic.jpg",
+      "is_unpublished": false
+     }
+    }
+   ],
+   "hashtags": [],
+   "places": [],
+   "see_more": {
+    "preview_number": 5,
+    "list": [
+     {
+      "position": 0,
+      "keyword": {
+       "name": "coffee",
+       "id": "1"
+      }
+     },
+     {
+      "position": 1,
+      "keyword": {
+       "name": "coffee roaster",
+       "id": "2"
+      }
+     }
+    ]
+   },
+   "rank_token": "1|abc",
+   "inform_module": null
+  }
+ }
+}

@@ -1,0 +1,153 @@
+{
+ "sectional_items": [
+  {
+   "layout_type": "dynamic_grid",
+   "feed_type": "clips",
+   "explore_item_info": {
+    "num_columns": 3,
+    "total_num_columns": 3,
+    "aspect_ratio": 2.25,
+    "autoplay": true
+   },
+   "layout_content": {
+    "medias": [
+     {
+      "media": {
+       "pk": "MEDIA_PK",
+       "id": "MEDIA_PK_USER_PK",
+       "code": "DgGr6obha4N",
+       "__typename": null,
+       "media_type": 2,
+       "product_type": "clips",
+       "taken_at": 1795544209,
+       "like_count": 26525,
+       "comment_count": 278,
+       "play_count": 765407,
+       "has_liked": false,
+       "is_paid_partnership": false,
+       "original_width": 1080,
+       "original_height": 1920,
+       "has_audio": true,
+       "caption": {
+        "pk": "CAPTION_PK",
+        "text": "A redacted caption",
+        "created_at": 1795544209
+       },
+       "user": {
+        "pk": "USER_PK",
+        "id": "USER_PK",
+        "username": "username",
+        "full_name": "Full Name",
+        "is_private": false,
+        "is_verified": false,
+        "profile_pic_url": "https://example.invalid/pic.jpg",
+        "is_unpublished": false,
+        "friendship_status": {
+         "following": false,
+         "is_bestie": false,
+         "is_feed_favorite": false,
+         "is_private": false,
+         "is_restricted": false,
+         "followed_by": false,
+         "is_muting_reel": false
+        }
+       },
+       "image_versions2": {
+        "candidates": [
+         {
+          "url": "https://example.invalid/img.jpg",
+          "width": 1290,
+          "height": 2294
+         }
+        ]
+       },
+       "video_versions": [
+        {
+         "url": "https://example.invalid/video.mp4",
+         "width": 1080,
+         "height": 1920,
+         "type": 101
+        }
+       ],
+       "video_dash_manifest": null,
+       "is_dash_eligible": false,
+       "number_of_qualities": 1,
+       "accessibility_caption": "Redacted"
+      }
+     },
+     {
+      "media": {
+       "pk": "MEDIA_PK",
+       "id": "MEDIA_PK_USER_PK",
+       "code": "Df3c373k7ho",
+       "__typename": null,
+       "media_type": 2,
+       "product_type": "clips",
+       "taken_at": 1794969534,
+       "like_count": 42358,
+       "comment_count": 795,
+       "play_count": 2195257,
+       "has_liked": false,
+       "is_paid_partnership": false,
+       "original_width": 1080,
+       "original_height": 1920,
+       "has_audio": true,
+       "caption": {
+        "pk": "CAPTION_PK",
+        "text": "A redacted caption",
+        "created_at": 1794969534
+       },
+       "user": {
+        "pk": "USER_PK",
+        "id": "USER_PK",
+        "username": "username",
+        "full_name": "Full Name",
+        "is_private": false,
+        "is_verified": false,
+        "profile_pic_url": "https://example.invalid/pic.jpg",
+        "is_unpublished": false,
+        "friendship_status": {
+         "following": false,
+         "is_bestie": false,
+         "is_feed_favorite": false,
+         "is_private": false,
+         "is_restricted": false,
+         "followed_by": false,
+         "is_muting_reel": false
+        }
+       },
+       "image_versions2": {
+        "candidates": [
+         {
+          "url": "https://example.invalid/img.jpg",
+          "width": 640,
+          "height": 1136
+         }
+        ]
+       },
+       "video_versions": [
+        {
+         "url": "https://example.invalid/video.mp4",
+         "width": 1080,
+         "height": 1920,
+         "type": 101
+        }
+       ],
+       "video_dash_manifest": null,
+       "is_dash_eligible": false,
+       "number_of_qualities": 1,
+       "accessibility_caption": "Redacted"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "more_available": true,
+ "next_max_id": "NEXT_EXPLORE",
+ "max_id": "NEXT_EXPLORE",
+ "session_paging_token": "PAGING",
+ "rank_token": "RANK",
+ "auto_load_more_enabled": true,
+ "status": "ok"
+}

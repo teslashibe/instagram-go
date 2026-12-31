@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// Scope is an official Meta OAuth permission.
 type Scope string
 
 const (
@@ -21,13 +20,9 @@ const (
 	ScopeInstagramManageInsights Scope = "instagram_manage_insights"
 	ScopeAdsRead                 Scope = "ads_read"
 	ScopeBusinessManagement      Scope = "business_management"
-	// ScopeAdsManagement is intentionally excluded from DefaultReadScopes and
-	// must be separately granted and enabled for mutations.
-	ScopeAdsManagement Scope = "ads_management"
+	ScopeAdsManagement           Scope = "ads_management"
 )
 
-// DefaultReadScopes are sufficient for Page linkage, professional Instagram
-// insights, and read-only Marketing API access in the common configuration.
 var DefaultReadScopes = []Scope{
 	ScopePublicProfile,
 	ScopePagesShowList,
@@ -38,8 +33,6 @@ var DefaultReadScopes = []Scope{
 	ScopeBusinessManagement,
 }
 
-// AuthorizationURL creates the Facebook Login URL for this client. State must
-// be generated and verified by the caller.
 func (c *Client) AuthorizationURL(state string, scopes ...Scope) (string, error) {
 	if strings.TrimSpace(state) == "" {
 		return "", fmt.Errorf("%w: OAuth state is required", ErrInvalidInput)
@@ -60,7 +53,6 @@ func (c *Client) AuthorizationURL(state string, scopes ...Scope) (string, error)
 	return c.oauthBaseURL + "/dialog/oauth?" + q.Encode(), nil
 }
 
-// ExchangeCode exchanges an authorization code, then stores the token.
 func (c *Client) ExchangeCode(ctx context.Context, code string) (Token, error) {
 	if strings.TrimSpace(code) == "" {
 		return Token{}, fmt.Errorf("%w: authorization code is required", ErrInvalidInput)
@@ -85,9 +77,6 @@ func (c *Client) ExchangeCode(ctx context.Context, code string) (Token, error) {
 	return token, nil
 }
 
-// RefreshToken exchanges the stored token for a new long-lived token. Meta
-// may require the user to authorize again; those failures wrap
-// ErrReauthorizationRequired.
 func (c *Client) RefreshToken(ctx context.Context) (Token, error) {
 	current, err := c.tokenStore.Load(ctx)
 	if err != nil || current.AccessToken == "" {
@@ -113,9 +102,6 @@ func (c *Client) RefreshToken(ctx context.Context) (Token, error) {
 	return token, nil
 }
 
-// fetchGrantedScopes reads Facebook's permission state with the newly issued
-// user token. Requested/configured scopes are never treated as proof that a
-// person granted them.
 func (c *Client) fetchGrantedScopes(ctx context.Context, token Token) ([]Scope, error) {
 	var response struct {
 		Data []struct {
@@ -151,8 +137,6 @@ func (c *Client) exchangeToken(ctx context.Context, q url.Values) (Token, error)
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		// net/http errors can include the URL, whose query contains the app
-		// secret or previous token. Never propagate that URL.
 		return Token{}, fmt.Errorf("meta: OAuth exchange request failed")
 	}
 	defer resp.Body.Close()

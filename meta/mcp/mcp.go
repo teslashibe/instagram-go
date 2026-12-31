@@ -1,5 +1,3 @@
-// Package mcp exposes the official Meta Graph client through an independent
-// MCP provider. It does not accept the private cookie-auth Instagram client.
 package mcp
 
 import "github.com/teslashibe/mcptool"

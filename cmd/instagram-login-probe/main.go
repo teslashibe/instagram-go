@@ -1,13 +1,3 @@
-// Command instagram-login-probe is an end-to-end inventory smoke test. It
-// logs in with INSTAGRAM_USERNAME/INSTAGRAM_PASSWORD through the social-login
-// sidecar, validates the minted session, then resolves a keyword to a hashtag
-// and fetches at least one media post.
-//
-// Usage:
-//
-//	INSTAGRAM_USERNAME=.. INSTAGRAM_PASSWORD=.. \
-//	SOCIAL_LOGIN_SIDECAR_URL=http://localhost:8190 [INSTAGRAM_PROXY_URL=..] \
-//	[INSTAGRAM_SEARCH_QUERY=nature] go run ./cmd/instagram-login-probe
 package main
 
 import (
@@ -130,7 +120,7 @@ func runProbe(ctx context.Context, cfg probeConfig, deps probeDependencies, out 
 	if err != nil {
 		return fmt.Errorf("keyword search %q: %w", cfg.query, err)
 	}
-	candidates := hashtagCandidates(searchResult)
+	candidates := hashtagCandidates(searchResult, cfg.query)
 	if len(candidates) == 0 {
 		return fmt.Errorf("keyword search %q returned no hashtag candidates", cfg.query)
 	}
@@ -152,7 +142,7 @@ func runProbe(ctx context.Context, cfg probeConfig, deps probeDependencies, out 
 	return fmt.Errorf("keyword search %q returned zero media posts from %d hashtag candidates", cfg.query, len(candidates))
 }
 
-func hashtagCandidates(result *instagram.SearchResult) []string {
+func hashtagCandidates(result *instagram.SearchResult, query string) []string {
 	if result == nil {
 		return nil
 	}
@@ -170,6 +160,11 @@ func hashtagCandidates(result *instagram.SearchResult) []string {
 		out = append(out, name)
 		if len(out) == maxHashtagCandidates {
 			break
+		}
+	}
+	if len(out) == 0 {
+		if name := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(query)), "#"); name != "" {
+			out = append(out, name)
 		}
 	}
 	return out

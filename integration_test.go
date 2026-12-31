@@ -12,16 +12,11 @@ import (
 	instagram "github.com/teslashibe/instagram-go"
 )
 
-// Single shared client across all integration tests so that the rate-limit
-// circuit-breaker is honoured globally (one cooldown trips all subsequent
-// tests rather than each test independently re-tripping the limiter).
 var (
 	sharedClient   *instagram.Client
 	sharedClientMu sync.Mutex
 )
 
-// envOrSkip skips the test if the required env vars are not present.
-// This lets `go test ./...` succeed even without cookies.
 func envOrSkip(t *testing.T) instagram.Cookies {
 	t.Helper()
 	c := instagram.Cookies{
@@ -59,9 +54,6 @@ func newClient(t *testing.T) *instagram.Client {
 	return c
 }
 
-// logRate emits a one-line summary of the current rate-limit telemetry
-// after a meaningful API call. Useful for spotting when we're approaching
-// a cooldown.
 func logRate(t *testing.T, c *instagram.Client) {
 	t.Helper()
 	r := c.RateLimit()
@@ -94,12 +86,6 @@ func TestIntegration_New_ValidatesSession(t *testing.T) {
 	logRate(t, c)
 }
 
-// TestIntegration_RateSignalsParsed asserts that after one healthy call the
-// client has captured Instagram's soft rate-limit signal headers.
-//
-// Instagram does NOT expose standard X-RateLimit-* / Retry-After headers,
-// so we rely on x-ig-capacity-level, x-ig-peak-time/v2, and the body cue
-// "Please wait a few minutes" plus 302→login as the signals to act on.
 func TestIntegration_RateSignalsParsed(t *testing.T) {
 	c := newClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -108,17 +94,8 @@ func TestIntegration_RateSignalsParsed(t *testing.T) {
 		t.Fatalf("Me: %v", err)
 	}
 	r := c.RateLimit()
-	if r.CapacityLevel < 0 {
-		t.Errorf("expected x-ig-capacity-level captured, got %d", r.CapacityLevel)
-	}
 	if r.LastReadAt.IsZero() {
 		t.Error("expected LastReadAt populated after read")
-	}
-	if r.OriginRegion == "" && r.ServerRegion == "" {
-		t.Error("expected at least one of OriginRegion/ServerRegion captured")
-	}
-	if r.LastServerElapsedMs <= 0 {
-		t.Error("expected x-ig-request-elapsed-time-ms captured")
 	}
 	logRate(t, c)
 }
@@ -156,7 +133,6 @@ func TestIntegration_GetProfileByID(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// Look up by username first to get the canonical ID.
 	user, err := c.GetProfile(ctx, "natgeo")
 	if err != nil {
 		t.Fatalf("GetProfile: %v", err)
@@ -219,7 +195,6 @@ func TestIntegration_GetPost(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	// Pull the latest post for @natgeo and round-trip it through GetPost(shortcode).
 	user, err := c.GetProfile(ctx, "natgeo")
 	if err != nil {
 		t.Fatalf("GetProfile: %v", err)

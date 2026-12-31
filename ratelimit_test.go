@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,17 +16,15 @@ import (
 	instagram "github.com/teslashibe/instagram-go"
 )
 
-// fakeServer wraps an httptest.Server with helpers for swapping the response
-// mid-test so we can simulate cooldown trips deterministically.
 type fakeServer struct {
 	srv  *httptest.Server
 	hits atomic.Int32
-	mode atomic.Int32 // 0=ok, 1=wait-a-few-minutes, 2=302-to-login
+	mode atomic.Int32
 	body string
 }
 
 func newFakeServer() *fakeServer {
-	f := &fakeServer{body: `{"user":{"pk":"123","username":"tester"}}`}
+	f := &fakeServer{body: `{"data":{"user":{"pk":"123","username":"tester"}}}`}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hits.Add(1)
 		w.Header().Set("x-ig-capacity-level", "2")
@@ -35,6 +34,13 @@ func newFakeServer() *fakeServer {
 		w.Header().Set("x-ig-origin-region", "test-origin")
 		w.Header().Set("x-ig-server-region", "test-server")
 		w.Header().Set("x-ig-request-elapsed-time-ms", "33")
+		if r.Method == http.MethodGet && r.URL.Path == "/" && f.mode.Load() == 0 {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			boot, _ := os.ReadFile("testdata/web/web_bootstrap.html")
+			fmt.Fprintln(w, string(boot))
+			return
+		}
 		switch f.mode.Load() {
 		case 1:
 			w.Header().Set("Content-Type", "application/json")
@@ -52,8 +58,6 @@ func newFakeServer() *fakeServer {
 	return f
 }
 
-// newFakeClient builds a Client whose HTTP traffic is redirected to the fake
-// server by replacing the http.Transport with one that rewrites the URL host.
 func newFakeClient(t *testing.T, srv *httptest.Server, opts ...instagram.Option) *instagram.Client {
 	t.Helper()
 	tr := http.DefaultTransport.(*http.Transport).Clone()
@@ -73,7 +77,7 @@ func newFakeClient(t *testing.T, srv *httptest.Server, opts ...instagram.Option)
 		instagram.WithSkipSessionValidation(),
 		instagram.WithMinRequestGap(0),
 		instagram.WithMinWriteGap(0),
-		instagram.WithRetry(1, 0), // disable retries to keep call counts deterministic
+		instagram.WithRetry(1, 0),
 	}
 	all = append(all, opts...)
 	c, err := instagram.New(instagram.Cookies{
@@ -132,7 +136,6 @@ func TestRateLimit_WaitFewMinutes_TripsCooldown(t *testing.T) {
 		t.Errorf("expected CapacityLevel=2 from fake server, got %d", rs.CapacityLevel)
 	}
 
-	// Subsequent call should block until cooldown clears, then succeed.
 	srv.mode.Store(0)
 	startHits := srv.hits.Load()
 	t0 := time.Now()
@@ -158,16 +161,12 @@ func TestRateLimit_LoginRedirect_TripsCooldown_PostValidation(t *testing.T) {
 		instagram.WithRateLimitCooldown(cooldown, cooldown),
 	)
 
-	// First, a healthy call to "validate" the session (well — the client was
-	// built with WithSkipSessionValidation, so we manually validate by Me).
 	ctx := context.Background()
 	srv.mode.Store(0)
 	if _, err := c.Me(ctx); err != nil {
 		t.Fatalf("Me: %v", err)
 	}
 
-	// Now flip the server to 302→login. Because the session was validated,
-	// this should trip cooldown (not session-expiry).
 	srv.mode.Store(2)
 	_, err := c.GetProfileByID(ctx, "123")
 	if err == nil {

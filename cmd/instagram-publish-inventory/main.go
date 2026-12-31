@@ -1,5 +1,3 @@
-// Command instagram-publish-inventory validates and redacts burner-only HAR
-// captures for Instagram photo, Reel, and video Story publishing.
 package main
 
 import (

@@ -31,8 +31,6 @@ type accountContract struct {
 	DisplayCategory bool
 }
 
-// GetCurrentAccount fetches the authenticated account's safe identity and
-// editable profile projection.
 func (c *Client) GetCurrentAccount(ctx context.Context) (*CurrentAccount, error) {
 	state, err := c.readAccountContract(ctx)
 	if err != nil {
@@ -45,7 +43,6 @@ func (c *Client) GetCurrentAccount(ctx context.Context) (*CurrentAccount, error)
 	}, nil
 }
 
-// GetAccountSettings fetches only the reversible profile and privacy fields.
 func (c *Client) GetAccountSettings(ctx context.Context) (*AccountSettings, error) {
 	state, err := c.readAccountContract(ctx)
 	if err != nil {
@@ -58,7 +55,6 @@ func (c *Client) GetAccountSettings(ctx context.Context) (*AccountSettings, erro
 	}, nil
 }
 
-// GetProfessionalAccountState fetches professional type and display settings.
 func (c *Client) GetProfessionalAccountState(ctx context.Context) (*ProfessionalAccountState, error) {
 	state, err := c.readAccountContract(ctx)
 	if err != nil {
@@ -248,9 +244,6 @@ func requiredAccountInt(fields map[string]json.RawMessage, name string) (int, er
 	return n, nil
 }
 
-// requiredAccountScalarString accepts the two shapes Instagram uses for
-// identifier-like fields: a JSON string or an integer JSON number. It rejects
-// floats, booleans, objects, arrays, missing fields, and null.
 func requiredAccountScalarString(fields map[string]json.RawMessage, name string) (string, error) {
 	raw, err := requiredAccountRaw(fields, name)
 	if err != nil {
@@ -270,7 +263,6 @@ func requiredAccountScalarString(fields map[string]json.RawMessage, name string)
 	return value, nil
 }
 
-// UpdateProfileFields changes only full name, biography, and external URL.
 func (c *Client) UpdateProfileFields(ctx context.Context, p UpdateProfileFieldsParams) (*AccountMutationResult[ProfileFields], error) {
 	if err := validateMutationHeader(p.ExpectedAccountID, p.Confirm, p.Before != nil, p.After != nil); err != nil {
 		return nil, err
@@ -311,7 +303,6 @@ func (c *Client) UpdateProfileFields(ctx context.Context, p UpdateProfileFieldsP
 	return &AccountMutationResult[ProfileFields]{AccountID: verified.AccountID, Before: *p.Before, After: *p.After, Verified: true}, nil
 }
 
-// SetPrivacy changes only the account's public/private state.
 func (c *Client) SetPrivacy(ctx context.Context, p SetPrivacyParams) (*AccountMutationResult[bool], error) {
 	if err := validateMutationHeader(p.ExpectedAccountID, p.Confirm, p.Before != nil, p.After != nil); err != nil {
 		return nil, err
@@ -351,8 +342,6 @@ func (c *Client) SetPrivacy(ctx context.Context, p SetPrivacyParams) (*AccountMu
 	return &AccountMutationResult[bool]{AccountID: verified.AccountID, Before: *p.Before, After: *p.After, Verified: true}, nil
 }
 
-// UpdateProfessionalSettings changes only category ID and category visibility
-// on an existing professional account. It cannot convert account type.
 func (c *Client) UpdateProfessionalSettings(ctx context.Context, p UpdateProfessionalSettingsParams) (*AccountMutationResult[ProfessionalSettings], error) {
 	if err := validateMutationHeader(p.ExpectedAccountID, p.Confirm, p.Before != nil, p.After != nil); err != nil {
 		return nil, err

@@ -12,7 +12,6 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// GetDirectInboxInput is the typed input for instagram_get_direct_inbox.
 type GetDirectInboxInput struct {
 	Limit  int    `json:"limit,omitempty" jsonschema:"description=maximum inbox threads to return,minimum=1,maximum=50,default=12"`
 	Cursor string `json:"cursor,omitempty" jsonschema:"description=opaque next_cursor from a previous response"`
@@ -26,7 +25,6 @@ func getDirectInbox(ctx context.Context, c *instagram.Client, in GetDirectInboxI
 	return page, nil
 }
 
-// GetDirectThreadInput is the typed input for instagram_get_direct_thread.
 type GetDirectThreadInput struct {
 	ThreadID string `json:"thread_id" jsonschema:"description=explicit numeric thread ID returned by the inbox tool,required"`
 	Limit    int    `json:"limit,omitempty" jsonschema:"description=maximum thread items to return,minimum=1,maximum=50,default=12"`
@@ -45,9 +43,6 @@ func getDirectThread(ctx context.Context, c *instagram.Client, in GetDirectThrea
 	return page, nil
 }
 
-// SendDirectTextInput is the typed input for instagram_send_direct_text. The
-// explicit confirmation field deliberately keeps this mutation separate from
-// read-only discovery.
 type SendDirectTextInput struct {
 	RecipientID   string `json:"recipient_id" jsonschema:"description=explicit numeric Instagram user ID of the sole recipient,required"`
 	Text          string `json:"text" jsonschema:"description=non-empty plain-text message body,required"`

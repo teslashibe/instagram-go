@@ -1,0 +1,227 @@
+{
+ "data": {
+  "xdt_location_get_web_info_tab": {
+   "edges": [
+    {
+     "cursor": "CURSOR",
+     "node": {
+      "pk": "MEDIA_PK",
+      "id": "MEDIA_PK_USER_PK",
+      "code": "DhnbmjpCIjP",
+      "__typename": "XDTMediaDict",
+      "media_type": 8,
+      "product_type": "carousel_container",
+      "taken_at": 1798726937,
+      "like_count": 3,
+      "comment_count": 0,
+      "view_count": null,
+      "has_liked": false,
+      "is_paid_partnership": false,
+      "original_width": 1086,
+      "original_height": 1448,
+      "has_audio": null,
+      "carousel_media_count": 8,
+      "commenting_disabled_for_viewer": true,
+      "comments_disabled": true,
+      "caption": {
+       "pk": "CAPTION_PK",
+       "text": "A redacted caption",
+       "created_at": 1798726937
+      },
+      "user": {
+       "pk": "USER_PK",
+       "id": "USER_PK",
+       "username": "username",
+       "full_name": "Full Name",
+       "is_private": false,
+       "is_verified": false,
+       "profile_pic_url": "https://example.invalid/pic.jpg",
+       "is_unpublished": false,
+       "friendship_status": {
+        "is_feed_favorite": false,
+        "following": false,
+        "is_restricted": false,
+        "is_bestie": false
+       }
+      },
+      "image_versions2": {
+       "candidates": [
+        {
+         "url": "https://example.invalid/img.jpg",
+         "width": 1086,
+         "height": 1448
+        }
+       ]
+      },
+      "video_versions": [],
+      "video_dash_manifest": null,
+      "is_dash_eligible": false,
+      "number_of_qualities": 1,
+      "carousel_media": [
+       {
+        "pk": "CAROUSEL_PK_0",
+        "id": "CAROUSEL_PK_0_USER_PK",
+        "code": null,
+        "__typename": null,
+        "media_type": 1,
+        "original_width": 1086,
+        "original_height": 1448,
+        "caption": null,
+        "user": {
+         "pk": "USER_PK",
+         "id": "USER_PK",
+         "username": "username",
+         "full_name": "Full Name",
+         "is_private": false,
+         "is_verified": false,
+         "profile_pic_url": "https://example.invalid/pic.jpg",
+         "is_unpublished": false
+        },
+        "image_versions2": {
+         "candidates": [
+          {
+           "url": "https://example.invalid/img.jpg",
+           "width": 1086,
+           "height": 1448
+          }
+         ]
+        },
+        "video_versions": [],
+        "video_dash_manifest": null,
+        "is_dash_eligible": false,
+        "number_of_qualities": 1,
+        "accessibility_caption": "Redacted"
+       },
+       {
+        "pk": "CAROUSEL_PK_1",
+        "id": "CAROUSEL_PK_1_USER_PK",
+        "code": null,
+        "__typename": null,
+        "media_type": 1,
+        "original_width": 1167,
+        "original_height": 1556,
+        "caption": null,
+        "user": {
+         "pk": "USER_PK",
+         "id": "USER_PK",
+         "username": "username",
+         "full_name": "Full Name",
+         "is_private": false,
+         "is_verified": false,
+         "profile_pic_url": "https://example.invalid/pic.jpg",
+         "is_unpublished": false
+        },
+        "image_versions2": {
+         "candidates": [
+          {
+           "url": "https://example.invalid/img.jpg",
+           "width": 1167,
+           "height": 1556
+          }
+         ]
+        },
+        "video_versions": [],
+        "video_dash_manifest": null,
+        "is_dash_eligible": false,
+        "number_of_qualities": 1,
+        "accessibility_caption": "Redacted"
+       }
+      ],
+      "accessibility_caption": "Redacted",
+      "location": {
+       "pk": "7021418",
+       "name": "Redacted Place",
+       "short_name": "Redacted Place",
+       "address": "Redacted",
+       "city": "Redacted",
+       "lat": 36.03,
+       "lng": 51.42,
+       "external_source": "facebook_places",
+       "facebook_places_id": "1"
+      }
+     }
+    },
+    {
+     "cursor": "CURSOR",
+     "node": {
+      "pk": "MEDIA_PK",
+      "id": "MEDIA_PK_USER_PK",
+      "code": "Dhk_b9TRapg",
+      "__typename": "XDTMediaDict",
+      "media_type": 2,
+      "product_type": "clips",
+      "taken_at": 1798649040,
+      "like_count": 163,
+      "comment_count": 6,
+      "view_count": null,
+      "has_liked": false,
+      "is_paid_partnership": false,
+      "original_width": 1080,
+      "original_height": 1920,
+      "has_audio": true,
+      "carousel_media_count": null,
+      "commenting_disabled_for_viewer": null,
+      "comments_disabled": null,
+      "caption": {
+       "pk": "CAPTION_PK",
+       "text": "A redacted caption",
+       "created_at": 1798649040
+      },
+      "user": {
+       "pk": "USER_PK",
+       "id": "USER_PK",
+       "username": "username",
+       "full_name": "Full Name",
+       "is_private": false,
+       "is_verified": false,
+       "profile_pic_url": "https://example.invalid/pic.jpg",
+       "is_unpublished": false,
+       "friendship_status": {
+        "is_feed_favorite": false,
+        "following": false,
+        "is_restricted": false,
+        "is_bestie": false
+       }
+      },
+      "image_versions2": {
+       "candidates": [
+        {
+         "url": "https://example.invalid/img.jpg",
+         "width": 640,
+         "height": 1136
+        }
+       ]
+      },
+      "video_versions": [
+       {
+        "url": "https://example.invalid/video.mp4",
+        "width": 1080,
+        "height": 1920,
+        "type": 101
+       }
+      ],
+      "video_dash_manifest": null,
+      "is_dash_eligible": false,
+      "number_of_qualities": 1,
+      "accessibility_caption": "Redacted",
+      "location": {
+       "pk": "7021418",
+       "name": "Redacted Place",
+       "short_name": "Redacted Place",
+       "address": "Redacted",
+       "city": "Redacted",
+       "lat": 36.03,
+       "lng": 51.42,
+       "external_source": "facebook_places",
+       "facebook_places_id": "1"
+      }
+     }
+    }
+   ],
+   "page_info": {
+    "end_cursor": null,
+    "has_next_page": false
+   }
+  }
+ }
+}

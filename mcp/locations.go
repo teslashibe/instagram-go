@@ -7,7 +7,6 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// GetLocationInput is the typed input for instagram_get_location.
 type GetLocationInput struct {
 	ID string `json:"id" jsonschema:"description=numeric Instagram location ID,required"`
 }
@@ -16,7 +15,6 @@ func getLocation(ctx context.Context, c *instagram.Client, in GetLocationInput) 
 	return c.GetLocation(ctx, in.ID)
 }
 
-// SearchLocationsInput is the typed input for instagram_search_locations.
 type SearchLocationsInput struct {
 	Query string `json:"query" jsonschema:"description=free-text query against Instagram's location index,required"`
 }
@@ -29,7 +27,6 @@ func searchLocations(ctx context.Context, c *instagram.Client, in SearchLocation
 	return mcptool.PageOf(res, "", maxLimit), nil
 }
 
-// GetLocationPostsInput is the typed input for instagram_get_location_posts.
 type GetLocationPostsInput struct {
 	ID    string `json:"id" jsonschema:"description=numeric Instagram location ID,required"`
 	Limit int    `json:"limit,omitempty" jsonschema:"description=maximum recent posts to return,minimum=1,maximum=50,default=12"`
@@ -43,7 +40,6 @@ func getLocationPosts(ctx context.Context, c *instagram.Client, in GetLocationPo
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// GetLocationTopPostsInput is the typed input for instagram_get_location_top_posts.
 type GetLocationTopPostsInput struct {
 	ID    string `json:"id" jsonschema:"description=numeric Instagram location ID,required"`
 	Limit int    `json:"limit,omitempty" jsonschema:"description=maximum top-ranked posts to return,minimum=1,maximum=50,default=12"`

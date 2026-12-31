@@ -1,0 +1,30 @@
+{
+ "data": {
+  "xdt_api__v1__feed__reels_tray": {
+   "broadcasts": [],
+   "tray": [
+    {
+     "id": "REEL_OWNER",
+     "reel_type": "user_reel",
+     "has_besties_media": false,
+     "latest_reel_media": 1798727410,
+     "seen": 0,
+     "expiring_at": 1798813810,
+     "ranked_position": 0,
+     "muted": false,
+     "user": {
+      "pk": "REEL_OWNER",
+      "id": "REEL_OWNER",
+      "username": "story_owner",
+      "full_name": "Full Name",
+      "is_private": false,
+      "is_verified": false,
+      "profile_pic_url": "https://example.invalid/pic.jpg",
+      "is_unpublished": false,
+      "latest_reel_media": 1798727410
+     }
+    }
+   ]
+  }
+ }
+}

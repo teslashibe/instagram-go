@@ -1,5 +1,3 @@
-// Command instagram-account-inventory captures a secret-scrubbed, read-only
-// contract for the authenticated account administration surface.
 package main
 
 import (

@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// Token is a Meta OAuth access token and its lifecycle metadata.
 type Token struct {
 	AccessToken string    `json:"access_token"`
 	TokenType   string    `json:"token_type,omitempty"`
@@ -19,18 +18,13 @@ func (t Token) Valid(now time.Time) bool {
 	return t.AccessToken != "" && (t.ExpiresAt.IsZero() || now.Before(t.ExpiresAt))
 }
 
-// String is redacted so accidental formatting never writes a credential.
 func (Token) String() string { return "meta.Token{AccessToken:[REDACTED]}" }
 
-// TokenStore persists OAuth tokens. Implementations must be safe for
-// concurrent use and should encrypt credentials at rest.
 type TokenStore interface {
 	Load(context.Context) (Token, error)
 	Save(context.Context, Token) error
 }
 
-// MemoryTokenStore is a concurrency-safe store for tests and short-lived
-// processes. Production applications should provide durable encrypted storage.
 type MemoryTokenStore struct {
 	mu    sync.RWMutex
 	token Token

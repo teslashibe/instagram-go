@@ -2,56 +2,49 @@ package instagram
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math/big"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
 
-// GetPost fetches a single post by its shortcode (the bit between /p/ and /
-// in the public URL, e.g. "DXHKcyvEWfr").
-//
-// Internally the shortcode is decoded to a numeric media ID via the standard
-// Instagram base64 alphabet, then GET /api/v1/media/{media_id}/info/ is hit.
-//
-// To fetch by numeric ID directly, use GetPostByID.
 func (c *Client) GetPost(ctx context.Context, shortcode string) (*Post, error) {
+	shortcode = strings.TrimSpace(shortcode)
 	if shortcode == "" {
 		return nil, fmt.Errorf("instagram: GetPost: shortcode required")
 	}
-	id, err := shortcodeToMediaID(shortcode)
-	if err != nil {
-		return nil, fmt.Errorf("instagram: GetPost: %w", err)
+	var resp struct {
+		Info *struct {
+			Items []json.RawMessage "json:\"items\""
+		} "json:\"xdt_api__v1__media__shortcode__web_info\""
 	}
-	return c.GetPostByID(ctx, id)
+	if err := c.graphQL(ctx, opPostRoot, postRootVars(shortcode), &resp, false, routeExplore); err != nil {
+		return nil, err
+	}
+	if resp.Info == nil || len(resp.Info.Items) == 0 {
+		return nil, fmt.Errorf("%w: shortcode %q", ErrMediaUnavailable, shortcode)
+	}
+	return parsePost(resp.Info.Items[0])
 }
 
-// GetPostByID fetches a single post by its numeric media ID (Post.PK).
-//
-// Endpoint: GET /api/v1/media/<media_id>/info/
 func (c *Client) GetPostByID(ctx context.Context, mediaID string) (*Post, error) {
 	if mediaID == "" {
 		return nil, fmt.Errorf("instagram: GetPostByID: mediaID required")
 	}
-	var resp struct {
-		Items  []json.RawMessage `json:"items"`
-		Status string            `json:"status"`
+	if i := strings.IndexByte(mediaID, '_'); i > 0 {
+		mediaID = mediaID[:i]
 	}
-	if err := c.doJSON(ctx, "GET", "/api/v1/media/"+mediaID+"/info/", nil, nil, &resp); err != nil {
-		return nil, err
+	code, err := mediaIDToShortcode(mediaID)
+	if err != nil {
+		return nil, fmt.Errorf("instagram: GetPostByID: %w", err)
 	}
-	if len(resp.Items) == 0 {
-		return nil, fmt.Errorf("%w: media_id %q", ErrNotFound, mediaID)
-	}
-	return parsePost(resp.Items[0])
+	return c.GetPost(ctx, code)
 }
 
-// shortcodeToMediaID decodes Instagram's URL-safe base64 shortcode into its
-// numeric media ID. Alphabet is the standard base64 (A-Z a-z 0-9 + /) with
-// '-' and '_' substituted for '+' and '/' to make it URL-safe.
-//
-// e.g. "DXHKcyvEWfr" -> "3875111963462821867"
 func shortcodeToMediaID(code string) (string, error) {
 	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 	idx := make(map[byte]uint64, len(alphabet))
@@ -69,196 +62,305 @@ func shortcodeToMediaID(code string) (string, error) {
 	return strconv.FormatUint(n, 10), nil
 }
 
-// GetPosts iterates over the timeline posts of a user (most recent first).
-//
-// Endpoint: GET /api/v1/feed/user/<user_id>/?count=12&max_id=<cursor>
-//
-// The user_id can be obtained from GetProfile(username).ID.
-func (c *Client) GetPosts(userID string) *Iterator[*Post] {
-	return c.userMediaIterator(userID, "")
+func mediaIDToShortcode(mediaID string) (string, error) {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	n, ok := new(big.Int).SetString(mediaID, 10)
+	if !ok {
+		return "", fmt.Errorf("invalid media id %q", mediaID)
+	}
+	if n.Sign() == 0 {
+		return "", fmt.Errorf("invalid media id %q", mediaID)
+	}
+	base := big.NewInt(64)
+	mod := new(big.Int)
+	var out []byte
+	for n.Sign() > 0 {
+		n.DivMod(n, base, mod)
+		out = append(out, alphabet[mod.Int64()])
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return string(out), nil
 }
 
-// GetReels iterates over the reels (clips) authored by a user.
-//
-// Endpoint: POST /api/v1/clips/user/ with form body {target_user_id, max_id, page_size}
+func postRootVars(shortcode string) map[string]any {
+	return mergeVars(map[string]any{"include_longform_landscape_cover": false, "shortcode": shortcode},
+		pv("PolarisLegalReportEnabled", false),
+		pv("PolarisAdDebugToolEnabled", false),
+		pv("PolarisShortDramaEnabled", true),
+		pv("PolarisProductTagIndicatorEnabled", true),
+		pv("PolarisLinksInMediaEnabled", true),
+		pv("PolarisFeaturesViewCountEnabled", true),
+		pv("PolarisThreadsStyleCommentsEnabled", false),
+		pv("PolarisMultiCaptionCarouselEnabled", true),
+	)
+}
+
+func (c *Client) GetPosts(userID string) *Iterator[*Post] {
+	return newIterator(func(ctx context.Context, cursor string) (Page[*Post], error) {
+		username, err := c.usernameFor(ctx, userID)
+		if err != nil {
+			return Page[*Post]{}, err
+		}
+		vars := mergeVarsList(map[string]any{
+			"after":    nullableString(cursor),
+			"before":   nil,
+			"first":    12,
+			"last":     nil,
+			"data":     map[string]any{"count": 12, "include_reel_media_seen_timestamp": true, "include_relationship_info": true, "latest_besties_reel_media": true, "latest_reel_media": true},
+			"username": username,
+		}, postsVars())
+		var resp struct {
+			Conn pageConnection "json:\"xdt_api__v1__feed__user_timeline_graphql_connection\""
+		}
+		if err := c.graphQL(ctx, opProfilePosts, vars, &resp, false, routeProfile); err != nil {
+			return Page[*Post]{}, err
+		}
+		return connectionMediaPage(resp.Conn, false)
+	})
+}
+
+func postsVars() []map[string]any {
+	return []map[string]any{
+		pv("PolarisProductTagIndicatorEnabled", true),
+		pv("PolarisLinksInMediaEnabled", true),
+		pv("PolarisMultiCaptionCarouselEnabled", true),
+		pv("PolarisShortDramaEnabled", true),
+		pv("PolarisFeaturesViewCountEnabled", true),
+		pv("PolarisSEOIsCrawler", false),
+		pv("PolarisThreadsStyleCommentsEnabled", false),
+		pv("PolarisReelsRecoDebugOverlayEnabled", false),
+		pv("PolarisIsMobileWeb", false),
+	}
+}
+
 func (c *Client) GetReels(userID string) *Iterator[*Post] {
 	return newIterator(func(ctx context.Context, cursor string) (Page[*Post], error) {
-		form := url.Values{}
-		form.Set("target_user_id", userID)
-		form.Set("page_size", "12")
-		form.Set("include_feed_video", "true")
-		if cursor != "" {
-			form.Set("max_id", cursor)
-		}
+		vars := mergeVars(map[string]any{
+			"after":   nullableString(cursor),
+			"before":  nil,
+			"first":   12,
+			"last":    nil,
+			"data":    map[string]any{"include_feed_video": true, "page_size": 12, "target_user_id": userID},
+			"user_id": userID,
+		}, pv("PolarisProductTagIndicatorEnabled", true), pv("PolarisFeaturesViewCountEnabled", true), pv("PolarisShortDramaEnabled", true))
 		var resp struct {
-			Items []struct {
-				Media json.RawMessage `json:"media"`
-			} `json:"items"`
-			PagingInfo struct {
-				MaxID         string `json:"max_id"`
-				MoreAvailable bool   `json:"more_available"`
-			} `json:"paging_info"`
-			Status string `json:"status"`
+			User *struct {
+				Clips pageConnection "json:\"clips_connection\""
+			} "json:\"fetch__XDTUserDict\""
 		}
-		if err := c.doJSON(ctx, "POST", "/api/v1/clips/user/", nil, &requestOptions{
-			FormBody: form,
-		}, &resp); err != nil {
+		if err := c.graphQL(ctx, opProfileReelsTab, vars, &resp, false, routeProfile); err != nil {
 			return Page[*Post]{}, err
 		}
-		out := make([]*Post, 0, len(resp.Items))
-		for _, it := range resp.Items {
-			p, err := parsePost(it.Media)
-			if err != nil {
-				return Page[*Post]{}, err
-			}
-			out = append(out, p)
+		if resp.User == nil {
+			return Page[*Post]{}, nil
 		}
-		return Page[*Post]{
-			Items:      out,
-			NextCursor: resp.PagingInfo.MaxID,
-			HasMore:    resp.PagingInfo.MoreAvailable,
-		}, nil
+		return connectionWrappedMediaPage(resp.User.Clips)
 	})
 }
 
-// GetTaggedPosts iterates over posts the user has been tagged in.
-//
-// Endpoint: GET /api/v1/usertags/<user_id>/feed/
 func (c *Client) GetTaggedPosts(userID string) *Iterator[*Post] {
 	return newIterator(func(ctx context.Context, cursor string) (Page[*Post], error) {
-		q := url.Values{}
-		q.Set("count", "12")
-		if cursor != "" {
-			q.Set("max_id", cursor)
-		}
+		vars := mergeVars(map[string]any{
+			"after":   nullableString(cursor),
+			"before":  nil,
+			"first":   12,
+			"last":    nil,
+			"count":   12,
+			"user_id": userID,
+		}, pv("PolarisShortDramaEnabled", true), pv("PolarisFeaturesViewCountEnabled", true), pv("PolarisSEOIsCrawler", false))
 		var resp struct {
-			Items         []json.RawMessage `json:"items"`
-			NextMaxID     string            `json:"next_max_id"`
-			MoreAvailable bool              `json:"more_available"`
-			Status        string            `json:"status"`
+			Conn pageConnection "json:\"xdt_api__v1__usertags__user_id__feed_connection\""
 		}
-		if err := c.doJSON(ctx, "GET", "/api/v1/usertags/"+userID+"/feed/", q, nil, &resp); err != nil {
+		if err := c.graphQL(ctx, opProfileTaggedTab, vars, &resp, false, routeProfile); err != nil {
 			return Page[*Post]{}, err
 		}
-		return parsePostList(resp.Items, resp.NextMaxID, resp.MoreAvailable)
+		return connectionMediaPage(resp.Conn, false)
 	})
 }
 
-// GetTimeline fetches the home timeline feed (Following + recommendations).
-//
-// Endpoint: POST /api/v1/feed/timeline/
 func (c *Client) GetTimeline() *Iterator[*Post] {
 	return newIterator(func(ctx context.Context, cursor string) (Page[*Post], error) {
-		form := url.Values{}
-		form.Set("reason", "cold_start_fetch")
-		form.Set("is_pull_to_refresh", "0")
-		form.Set("phone_id", "00000000-0000-0000-0000-000000000000")
-		form.Set("battery_level", "100")
-		form.Set("is_charging", "1")
-		form.Set("will_sound_on", "0")
-		if cursor != "" {
-			form.Set("max_id", cursor)
-		}
-		var resp struct {
-			FeedItems []struct {
-				MediaOrAd json.RawMessage `json:"media_or_ad"`
-			} `json:"feed_items"`
-			NextMaxID     string `json:"next_max_id"`
-			MoreAvailable bool   `json:"more_available"`
-			Status        string `json:"status"`
-		}
-		if err := c.doJSON(ctx, "POST", "/api/v1/feed/timeline/", nil, &requestOptions{
-			FormBody: form,
-			ExtraHeaders: map[string]string{
-				"X-Ig-Connection-Type": "WIFI",
-				"X-Ig-Capabilities":    "3brTvw==",
-			},
-		}, &resp); err != nil {
+		if err := c.bootstrapWebSession(ctx); err != nil {
 			return Page[*Post]{}, err
 		}
-		out := make([]*Post, 0, len(resp.FeedItems))
-		for _, it := range resp.FeedItems {
-			if len(it.MediaOrAd) == 0 || string(it.MediaOrAd) == "null" {
-				continue
-			}
-			p, err := parsePost(it.MediaOrAd)
-			if err != nil {
-				continue // ignore unparseable items, often promotion blocks
-			}
-			out = append(out, p)
+		c.webMu.Lock()
+		device := c.web.deviceID
+		c.webMu.Unlock()
+		vars := mergeVars(map[string]any{
+			"after":  nullableString(cursor),
+			"before": nil,
+			"data": map[string]any{
+				"device_id":                        device,
+				"is_async_ads_double_request":      "0",
+				"is_async_ads_in_headload_enabled": "0",
+				"is_async_ads_rti":                 "0",
+				"rti_delivery_backend":             "0",
+			},
+			"first":   3,
+			"last":    nil,
+			"variant": "home",
+		},
+			pv("PolarisShortDramaEnabled", true),
+			pv("PolarisProductTagIndicatorEnabled", true),
+			pv("PolarisLinksInMediaEnabled", true),
+			pv("PolarisMultiCaptionCarouselEnabled", true),
+			pv("PolarisFeaturesViewCountEnabled", true),
+			pv("PolarisReelsRecoDebugOverlayEnabled", false),
+			pv("PolarisIsMobileWeb", false),
+			pv("PolarisLegalReportEnabled", false),
+			pv("PolarisAdDebugToolEnabled", false),
+			pv("PolarisSuggestedUserFeedUnitCardsEnabled", true),
+			pv("PolarisThreadsStyleCommentsEnabled", false),
+		)
+		var resp struct {
+			Conn pageConnection "json:\"xdt_api__v1__feed__timeline__connection\""
 		}
-		return Page[*Post]{
-			Items:      out,
-			NextCursor: resp.NextMaxID,
-			HasMore:    resp.MoreAvailable,
-		}, nil
+		if err := c.graphQL(ctx, opFeedTimeline, vars, &resp, false, routeFeed); err != nil {
+			return Page[*Post]{}, err
+		}
+		return connectionMediaPage(resp.Conn, true)
 	})
 }
 
-// GetExplore fetches the Explore feed.
-//
-// Endpoint: GET /api/v1/discover/topical_explore/
 func (c *Client) GetExplore() *Iterator[*Post] {
 	return newIterator(func(ctx context.Context, cursor string) (Page[*Post], error) {
+		if err := c.bootstrapWebSession(ctx); err != nil {
+			return Page[*Post]{}, err
+		}
+		state, err := decodeExploreCursor(cursor)
+		if err != nil {
+			return Page[*Post]{}, fmt.Errorf("instagram: GetExplore: %w", err)
+		}
 		q := url.Values{}
-		q.Set("is_prefetch", "true")
+		q.Set("is_nonpersonalized_explore", "false")
+		q.Set("is_prefetch", "false")
 		q.Set("module", "explore_popular")
-		q.Set("use_sectional_payload", "true")
-		if cursor != "" {
-			q.Set("max_id", cursor)
+		if state.MaxID != "" {
+			q.Set("max_id", state.MaxID)
+		}
+		if state.PagingToken != "" {
+			q.Set("session_paging_token", state.PagingToken)
 		}
 		var resp struct {
 			SectionalItems []struct {
 				LayoutContent struct {
 					Medias []struct {
-						Media json.RawMessage `json:"media"`
-					} `json:"medias"`
-				} `json:"layout_content"`
-			} `json:"sectional_items"`
-			NextMaxID     string `json:"next_max_id"`
-			MoreAvailable bool   `json:"more_available"`
-			Status        string `json:"status"`
+						Media json.RawMessage "json:\"media\""
+					} "json:\"medias\""
+				} "json:\"layout_content\""
+			} "json:\"sectional_items\""
+			NextMaxID          string "json:\"next_max_id\""
+			MaxID              string "json:\"max_id\""
+			MoreAvailable      bool   "json:\"more_available\""
+			SessionPagingToken string "json:\"session_paging_token\""
 		}
-		if err := c.doJSON(ctx, "GET", "/api/v1/discover/topical_explore/", q, nil, &resp); err != nil {
+		if err := c.doJSON(ctx, http.MethodGet, webExplorePath, q, &requestOptions{WebREST: true, Referer: c.wwwHost + "/explore/"}, &resp); err != nil {
 			return Page[*Post]{}, err
 		}
 		var raws []json.RawMessage
 		for _, sec := range resp.SectionalItems {
 			for _, m := range sec.LayoutContent.Medias {
-				if len(m.Media) > 0 {
+				if len(m.Media) > 0 && string(m.Media) != "null" {
 					raws = append(raws, m.Media)
 				}
 			}
 		}
-		return parsePostList(raws, resp.NextMaxID, resp.MoreAvailable)
-	})
-}
-
-func (c *Client) userMediaIterator(userID, refererUsername string) *Iterator[*Post] {
-	return newIterator(func(ctx context.Context, cursor string) (Page[*Post], error) {
-		q := url.Values{}
-		q.Set("count", "12")
-		if cursor != "" {
-			q.Set("max_id", cursor)
-		}
-		var resp struct {
-			Items         []json.RawMessage `json:"items"`
-			NextMaxID     string            `json:"next_max_id"`
-			MoreAvailable bool              `json:"more_available"`
-			Status        string            `json:"status"`
-		}
-		opts := &requestOptions{}
-		if refererUsername != "" {
-			opts.Referer = c.wwwHost + "/" + refererUsername + "/"
-		}
-		if err := c.doJSON(ctx, "GET", "/api/v1/feed/user/"+userID+"/", q, opts, &resp); err != nil {
+		page, err := parsePostList(raws, "", false)
+		if err != nil {
 			return Page[*Post]{}, err
 		}
-		return parsePostList(resp.Items, resp.NextMaxID, resp.MoreAvailable)
+		if resp.MoreAvailable {
+			next := resp.NextMaxID
+			if next == "" {
+				next = resp.MaxID
+			}
+			page.NextCursor, err = encodeExploreCursor(exploreCursor{MaxID: next, PagingToken: resp.SessionPagingToken})
+			if err != nil {
+				return Page[*Post]{}, err
+			}
+			page.HasMore = true
+		}
+		return page, nil
 	})
 }
 
-// parsePostList batches parsePost over a slice of raw items.
+type exploreCursor struct {
+	MaxID       string "json:\"max_id\""
+	PagingToken string "json:\"session_paging_token,omitempty\""
+}
+
+func encodeExploreCursor(c exploreCursor) (string, error) {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func decodeExploreCursor(cursor string) (exploreCursor, error) {
+	var c exploreCursor
+	if cursor == "" {
+		return c, nil
+	}
+	b, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return c, fmt.Errorf("%w: explore cursor: %v", ErrUnexpectedResponse, err)
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		return c, fmt.Errorf("%w: explore cursor: %v", ErrUnexpectedResponse, err)
+	}
+	return c, nil
+}
+
+func nullableString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func connectionMediaPage(conn pageConnection, skipNil bool) (Page[*Post], error) {
+	var raws []json.RawMessage
+	for _, e := range conn.Edges {
+		var edge struct {
+			Node json.RawMessage "json:\"node\""
+		}
+		if err := json.Unmarshal(e, &edge); err != nil || len(edge.Node) == 0 || string(edge.Node) == "null" {
+			continue
+		}
+		raws = append(raws, edge.Node)
+	}
+	page, err := parsePostList(raws, "", false)
+	if err != nil {
+		return Page[*Post]{}, err
+	}
+	page.NextCursor, page.HasMore = conn.cursor()
+	return page, nil
+}
+
+func connectionWrappedMediaPage(conn pageConnection) (Page[*Post], error) {
+	var raws []json.RawMessage
+	for _, e := range conn.Edges {
+		var edge struct {
+			Node *struct {
+				Media json.RawMessage "json:\"media\""
+			} "json:\"node\""
+		}
+		if err := json.Unmarshal(e, &edge); err != nil || edge.Node == nil || len(edge.Node.Media) == 0 || string(edge.Node.Media) == "null" {
+			continue
+		}
+		raws = append(raws, edge.Node.Media)
+	}
+	page, err := parsePostList(raws, "", false)
+	if err != nil {
+		return Page[*Post]{}, err
+	}
+	page.NextCursor, page.HasMore = conn.cursor()
+	return page, nil
+}
+
 func parsePostList(raws []json.RawMessage, cursor string, more bool) (Page[*Post], error) {
 	out := make([]*Post, 0, len(raws))
 	for _, r := range raws {
@@ -271,7 +373,6 @@ func parsePostList(raws []json.RawMessage, cursor string, more bool) (Page[*Post
 	return Page[*Post]{Items: out, NextCursor: cursor, HasMore: more}, nil
 }
 
-// parsePost normalises a media item from any of the read endpoints.
 func parsePost(raw json.RawMessage) (*Post, error) {
 	var aux struct {
 		ID          json.RawMessage `json:"id"`
@@ -300,9 +401,10 @@ func parsePost(raw json.RawMessage) (*Post, error) {
 		OriginalHeight any `json:"original_height"`
 		VideoDuration  any `json:"video_duration"`
 
-		HasLiked      bool `json:"has_liked"`
-		IsPinned      bool `json:"is_pinned"`
-		IsPaidPartner bool `json:"is_paid_partnership"`
+		HasLiked             bool   `json:"has_liked"`
+		OrganicTrackingToken string `json:"organic_tracking_token"`
+		IsPinned             bool   `json:"is_pinned"`
+		IsPaidPartner        bool   `json:"is_paid_partnership"`
 
 		ImageVersions2 *struct {
 			Candidates []ImageVersion `json:"candidates"`
@@ -322,7 +424,6 @@ func parsePost(raw json.RawMessage) (*Post, error) {
 	id := stringifyID(aux.ID)
 	pk := stringifyID(aux.PKID, aux.PK)
 	if pk == "" && id != "" {
-		// id is sometimes "<pk>_<owner_pk>"
 		if idx := strings.IndexByte(id, '_'); idx > 0 {
 			pk = id[:idx]
 		} else {
@@ -331,26 +432,27 @@ func parsePost(raw json.RawMessage) (*Post, error) {
 	}
 
 	p := &Post{
-		ID:             id,
-		PK:             pk,
-		Code:           aux.Code,
-		MediaType:      MediaType(aux.MediaType),
-		ProductType:    aux.ProductType,
-		TakenAt:        aux.TakenAt,
-		LikeCount:      anyToInt(aux.LikeCount),
-		CommentCount:   anyToInt(aux.CommentCount),
-		ViewCount:      anyToInt(aux.ViewCount),
-		PlayCount:      anyToInt(aux.PlayCount),
-		IGTVViewCount:  anyToInt(aux.IGTVViewCount),
-		ReshareCount:   anyToInt(aux.ReshareCount),
-		SaveCount:      anyToInt(aux.SaveCount),
-		OriginalWidth:  anyToInt(aux.OriginalWidth),
-		OriginalHeight: anyToInt(aux.OriginalHeight),
-		VideoDurationS: anyToFloat(aux.VideoDuration),
-		HasLiked:       aux.HasLiked,
-		IsPinned:       aux.IsPinned,
-		IsPaidPartner:  aux.IsPaidPartner,
-		Raw:            raw,
+		ID:                   id,
+		PK:                   pk,
+		Code:                 aux.Code,
+		MediaType:            MediaType(aux.MediaType),
+		ProductType:          aux.ProductType,
+		TakenAt:              aux.TakenAt,
+		LikeCount:            anyToInt(aux.LikeCount),
+		CommentCount:         anyToInt(aux.CommentCount),
+		ViewCount:            anyToInt(aux.ViewCount),
+		PlayCount:            anyToInt(aux.PlayCount),
+		IGTVViewCount:        anyToInt(aux.IGTVViewCount),
+		ReshareCount:         anyToInt(aux.ReshareCount),
+		SaveCount:            anyToInt(aux.SaveCount),
+		OriginalWidth:        anyToInt(aux.OriginalWidth),
+		OriginalHeight:       anyToInt(aux.OriginalHeight),
+		VideoDurationS:       anyToFloat(aux.VideoDuration),
+		HasLiked:             aux.HasLiked,
+		OrganicTrackingToken: aux.OrganicTrackingToken,
+		IsPinned:             aux.IsPinned,
+		IsPaidPartner:        aux.IsPaidPartner,
+		Raw:                  raw,
 	}
 	if aux.Caption != nil {
 		p.Caption = aux.Caption.Text
@@ -419,7 +521,6 @@ func anyToFloat(v any) float64 {
 	return 0
 }
 
-// extractTokens returns lowercased hashtag or mention tokens from text.
 func extractTokens(text string, prefix byte) []string {
 	if !strings.ContainsRune(text, rune(prefix)) {
 		return nil

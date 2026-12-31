@@ -4,28 +4,27 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
+	"strings"
 )
 
-// GetFollowers iterates over a user's followers.
-//
-// Endpoint: GET /api/v1/friendships/<user_id>/followers/?count=12&max_id=<cursor>
-//
-// Note: pagination is best-effort. Instagram caps deep follower lists for
-// large accounts, and very high page indices are silently truncated.
 func (c *Client) GetFollowers(userID string) *Iterator[*User] {
 	return c.friendshipListIterator(userID, "followers")
 }
 
-// GetFollowing iterates over the accounts a user is following.
-//
-// Endpoint: GET /api/v1/friendships/<user_id>/following/
 func (c *Client) GetFollowing(userID string) *Iterator[*User] {
 	return c.friendshipListIterator(userID, "following")
 }
 
 func (c *Client) friendshipListIterator(userID, kind string) *Iterator[*User] {
 	return newIterator(func(ctx context.Context, cursor string) (Page[*User], error) {
+		if userID == "" {
+			return Page[*User]{}, fmt.Errorf("instagram: Get%s: userID required", kind)
+		}
+		if err := c.bootstrapWebSession(ctx); err != nil {
+			return Page[*User]{}, err
+		}
 		q := url.Values{}
 		q.Set("count", "12")
 		q.Set("search_surface", "follow_list_page")
@@ -33,150 +32,150 @@ func (c *Client) friendshipListIterator(userID, kind string) *Iterator[*User] {
 			q.Set("max_id", cursor)
 		}
 		var resp struct {
-			Users     []json.RawMessage `json:"users"`
-			NextMaxID any               `json:"next_max_id"`
-			BigList   bool              `json:"big_list"`
-			PageSize  int               `json:"page_size"`
-			Status    string            `json:"status"`
+			Users         []json.RawMessage "json:\"users\""
+			NextMaxID     string            "json:\"next_max_id\""
+			MoreAvailable bool              "json:\"more_available\""
 		}
-		path := "/api/v1/friendships/" + userID + "/" + kind + "/"
-		if err := c.doJSON(ctx, "GET", path, q, nil, &resp); err != nil {
+		if err := c.doJSON(ctx, http.MethodGet, "/api/v1/friendships/"+url.PathEscape(userID)+"/"+kind+"/", q, &requestOptions{
+			WebREST: true,
+			Referer: c.wwwHost + "/",
+		}, &resp); err != nil {
 			return Page[*User]{}, err
 		}
-		out := make([]*User, 0, len(resp.Users))
-		for _, raw := range resp.Users {
-			u, err := parseUser(raw)
-			if err != nil {
-				return Page[*User]{}, err
-			}
-			out = append(out, u)
-		}
-		next := stringifyID(resp.NextMaxID)
-		return Page[*User]{
-			Items:      out,
-			NextCursor: next,
-			HasMore:    next != "",
-		}, nil
+		return parseUserList(resp.Users, resp.NextMaxID, resp.MoreAvailable && resp.NextMaxID != "")
 	})
 }
 
-// GetFriendship returns the viewer's relationship with one user.
-//
-// Endpoint: GET /api/v1/friendships/show/<user_id>/
-func (c *Client) GetFriendship(ctx context.Context, userID string) (*FriendshipStatus, error) {
-	var resp FriendshipStatus
-	if err := c.doJSON(ctx, "GET", "/api/v1/friendships/show/"+userID+"/", nil, nil, &resp); err != nil {
-		return nil, err
+func parseUserList(raws []json.RawMessage, cursor string, more bool) (Page[*User], error) {
+	out := make([]*User, 0, len(raws))
+	for _, r := range raws {
+		u, err := parseUser(r)
+		if err != nil {
+			return Page[*User]{}, err
+		}
+		out = append(out, u)
 	}
-	return &resp, nil
+	return Page[*User]{Items: out, NextCursor: cursor, HasMore: more}, nil
 }
 
-// GetFriendships returns relationship status with many users in one call.
-//
-// Endpoint: POST /api/v1/friendships/show_many/  with form: user_ids=1,2,3
+func (c *Client) GetFriendship(ctx context.Context, userID string) (*FriendshipStatus, error) {
+	if userID == "" {
+		return nil, fmt.Errorf("instagram: GetFriendship: userID required")
+	}
+	u, err := c.GetProfileByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if u.FriendshipStatus == nil {
+		return &FriendshipStatus{}, nil
+	}
+	return u.FriendshipStatus, nil
+}
+
 func (c *Client) GetFriendships(ctx context.Context, userIDs []string) (map[string]*FriendshipStatus, error) {
 	if len(userIDs) == 0 {
 		return map[string]*FriendshipStatus{}, nil
 	}
-	form := url.Values{}
-	form.Set("_csrftoken", c.cookies.CSRFToken)
-	form.Set("user_ids", joinStrings(userIDs, ","))
-	var resp struct {
-		FriendshipStatuses map[string]*FriendshipStatus `json:"friendship_statuses"`
-		Status             string                       `json:"status"`
+	out := make(map[string]*FriendshipStatus, len(userIDs))
+	for _, id := range userIDs {
+		fs, err := c.GetFriendship(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = fs
 	}
-	if err := c.doJSON(ctx, "POST", "/api/v1/friendships/show_many/", nil, &requestOptions{
-		FormBody: form,
-	}, &resp); err != nil {
-		return nil, err
-	}
-	return resp.FriendshipStatuses, nil
+	return out, nil
 }
 
-// Follow follows a user.
-//
-// Endpoint: POST /api/v1/friendships/create/<user_id>/
 func (c *Client) Follow(ctx context.Context, userID string) (*FriendshipStatus, error) {
-	return c.friendshipWrite(ctx, "create", userID)
+	return c.friendshipMutation(ctx, mutFollow, map[string]any{
+		"target_user_id":   userID,
+		"container_module": "profile",
+		"nav_chain":        "PolarisProfilePostsTabRoot:profilePage:1:via_cold_start",
+	}, &FriendshipStatus{Following: true})
 }
 
-// Unfollow unfollows a user.
-//
-// Endpoint: POST /api/v1/friendships/destroy/<user_id>/
 func (c *Client) Unfollow(ctx context.Context, userID string) (*FriendshipStatus, error) {
-	return c.friendshipWrite(ctx, "destroy", userID)
+	return c.friendshipMutation(ctx, mutUnfollow, map[string]any{
+		"target_user_id":   userID,
+		"container_module": "profile",
+		"nav_chain":        "PolarisProfilePostsTabRoot:profilePage:1:via_cold_start",
+	}, &FriendshipStatus{})
 }
 
-// Block blocks a user.
-//
-// Endpoint: POST /api/v1/friendships/block/<user_id>/
-//
-// Note: this and the other tier-2 friendship writes (Mute, SetBesties) are
-// often soft-blocked on web sessions. See ErrWriteSoftBlock.
 func (c *Client) Block(ctx context.Context, userID string) (*FriendshipStatus, error) {
-	return c.friendshipWrite(ctx, "block", userID)
+	return c.friendshipMutation(ctx, mutBlock, map[string]any{
+		"is_auto_block_enabled": nil,
+		"surface":               nil,
+		"target_user_ids":       []string{userID},
+	}, &FriendshipStatus{Blocking: true})
 }
 
-// Unblock unblocks a user.
-//
-// Endpoint: POST /api/v1/friendships/unblock/<user_id>/
 func (c *Client) Unblock(ctx context.Context, userID string) (*FriendshipStatus, error) {
-	return c.friendshipWrite(ctx, "unblock", userID)
+	return c.friendshipMutation(ctx, mutUnblock, map[string]any{"target_user_id": userID}, &FriendshipStatus{})
 }
 
-// MutePosts mutes the posts of a user without unfollowing.
-//
-// Endpoint: POST /api/v1/friendships/mute_posts_or_story_from_follow/
-func (c *Client) MutePosts(ctx context.Context, userID string) error {
-	form := url.Values{}
-	form.Set("target_posts_author_id", userID)
-	return c.doJSON(ctx, "POST", "/api/v1/friendships/mute_posts_or_story_from_follow/", nil, &requestOptions{
-		IsWrite:  true,
-		FormBody: form,
-	}, nil)
-}
-
-// UnmutePosts undoes a previous MutePosts.
-//
-// Endpoint: POST /api/v1/friendships/unmute_posts_or_story_from_follow/
-func (c *Client) UnmutePosts(ctx context.Context, userID string) error {
-	form := url.Values{}
-	form.Set("target_posts_author_id", userID)
-	return c.doJSON(ctx, "POST", "/api/v1/friendships/unmute_posts_or_story_from_follow/", nil, &requestOptions{
-		IsWrite:  true,
-		FormBody: form,
-	}, nil)
-}
-
-func (c *Client) friendshipWrite(ctx context.Context, action, userID string) (*FriendshipStatus, error) {
-	if userID == "" {
-		return nil, fmt.Errorf("instagram: %s: userID required", action)
-	}
-	form := url.Values{}
-	form.Set("user_id", userID)
-	form.Set("radio_type", "wifi-none")
-	form.Set("device_id", "android-"+c.cookies.DSUserID)
-	var resp struct {
-		FriendshipStatus *FriendshipStatus `json:"friendship_status"`
-		Status           string            `json:"status"`
-	}
-	path := "/api/v1/friendships/" + action + "/" + userID + "/"
-	if err := c.doJSON(ctx, "POST", path, nil, &requestOptions{
-		IsWrite:  true,
-		FormBody: form,
-	}, &resp); err != nil {
+func (c *Client) friendshipMutation(ctx context.Context, op graphqlOperation, vars map[string]any, expected *FriendshipStatus) (*FriendshipStatus, error) {
+	if err := c.bootstrapWebSession(ctx); err != nil {
 		return nil, err
 	}
-	return resp.FriendshipStatus, nil
+	data, err := c.graphQLData(ctx, op, vars, true, routeProfile)
+	if err != nil {
+		return nil, err
+	}
+	if fs := findFriendshipStatus(data); fs != nil {
+		return fs, nil
+	}
+	return expected, nil
+}
+
+func findFriendshipStatus(data json.RawMessage) *FriendshipStatus {
+	var generic any
+	if err := json.Unmarshal(data, &generic); err != nil {
+		return nil
+	}
+	var walk func(v any) *FriendshipStatus
+	walk = func(v any) *FriendshipStatus {
+		switch t := v.(type) {
+		case map[string]any:
+			if raw, ok := t["friendship_status"]; ok {
+				b, _ := json.Marshal(raw)
+				var fs FriendshipStatus
+				if json.Unmarshal(b, &fs) == nil {
+					return &fs
+				}
+			}
+			for _, val := range t {
+				if fs := walk(val); fs != nil {
+					return fs
+				}
+			}
+		case []any:
+			for _, val := range t {
+				if fs := walk(val); fs != nil {
+					return fs
+				}
+			}
+		}
+		return nil
+	}
+	return walk(generic)
+}
+
+func (c *Client) MutePosts(ctx context.Context, userID string) error {
+	if userID == "" {
+		return fmt.Errorf("instagram: MutePosts: userID required")
+	}
+	return c.graphQL(ctx, mutMutePosts, map[string]any{"target_posts_author_id": userID}, nil, true, routeProfile)
+}
+
+func (c *Client) UnmutePosts(ctx context.Context, userID string) error {
+	if userID == "" {
+		return fmt.Errorf("instagram: UnmutePosts: userID required")
+	}
+	return c.graphQL(ctx, mutUnmutePosts, map[string]any{"target_posts_author_id": userID}, nil, true, routeProfile)
 }
 
 func joinStrings(ss []string, sep string) string {
-	if len(ss) == 0 {
-		return ""
-	}
-	out := ss[0]
-	for _, s := range ss[1:] {
-		out += sep + s
-	}
-	return out
+	return strings.Join(ss, sep)
 }

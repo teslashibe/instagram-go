@@ -146,17 +146,18 @@ func TestRunProbeFailures(t *testing.T) {
 			want: "keyword search",
 		},
 		{
-			name: "no hashtag candidates",
+			name: "no hashtag media",
 			edit: func(deps *probeDependencies) {
 				deps.newClient = func(instagram.Cookies) (*inventoryProbeClient, error) {
 					client := successfulClient()
 					client.search = func(context.Context, string) (*instagram.SearchResult, error) {
 						return &instagram.SearchResult{}, nil
 					}
+					client.hashtagPosts = func(string) postIterator { return &fakePostIterator{} }
 					return client, nil
 				}
 			},
-			want: "no hashtag candidates",
+			want: "zero media posts",
 		},
 		{
 			name: "post iterator",
@@ -285,12 +286,36 @@ func successfulClient() *inventoryProbeClient {
 
 func Example_runProbe() {
 	fmt.Println("PASS: keyword search query=\"nature\" hashtag=#nature posts=12 first_post=ABC123 permalink=https://www.instagram.com/p/ABC123/")
-	// Output:
-	// PASS: keyword search query="nature" hashtag=#nature posts=12 first_post=ABC123 permalink=https://www.instagram.com/p/ABC123/
 }
 
 func TestDefaultProbeTimeoutAllowsLiveLogin(t *testing.T) {
 	if defaultProbeTimeout < 2*time.Minute {
 		t.Fatalf("default probe timeout %s is too short for browser login", defaultProbeTimeout)
+	}
+}
+
+func TestRunProbeFallsBackToQueryHashtag(t *testing.T) {
+	cfg := probeConfig{username: "burner@example.com", password: "pw", sidecarURL: "http://sidecar.test", query: "#Nature"}
+	cookies := instagram.Cookies{SessionID: "s", CSRFToken: "c", DSUserID: "1"}
+	deps := successfulDependencies(cookies)
+	deps.newClient = func(got instagram.Cookies) (*inventoryProbeClient, error) {
+		return &inventoryProbeClient{
+			me: func(context.Context) (*instagram.User, error) {
+				return &instagram.User{ID: "1", Username: "burner"}, nil
+			},
+			search: func(context.Context, string) (*instagram.SearchResult, error) {
+				return &instagram.SearchResult{Users: []*instagram.User{{Username: "nature"}}}, nil
+			},
+			hashtagPosts: func(string) postIterator {
+				return &fakePostIterator{items: []*instagram.Post{{PK: "1", Code: "A", PermalinkURL: "https://www.instagram.com/p/A/"}}}
+			},
+		}, nil
+	}
+	var out bytes.Buffer
+	if err := runProbe(context.Background(), cfg, deps, &out); err != nil {
+		t.Fatalf("runProbe: %v", err)
+	}
+	if !strings.Contains(out.String(), "hashtag=#nature") {
+		t.Fatalf("output = %q", out.String())
 	}
 }

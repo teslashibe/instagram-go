@@ -2,123 +2,77 @@ package instagram
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/url"
 	"strings"
 )
 
-// GetHashtag fetches the metadata for a hashtag.
-//
-// Endpoint: GET /api/v1/tags/web_info/?tag_name=<name>
 func (c *Client) GetHashtag(ctx context.Context, name string) (*Hashtag, error) {
-	name = strings.TrimPrefix(strings.ToLower(name), "#")
+	name = normalizeTag(name)
 	if name == "" {
 		return nil, fmt.Errorf("instagram: GetHashtag: name required")
 	}
-	q := url.Values{}
-	q.Set("tag_name", name)
 	var resp struct {
-		Data   json.RawMessage `json:"data"`
-		Status string          `json:"status"`
+		Tag *struct {
+			ID string "json:\"id\""
+		} "json:\"fetch__XDTTagInfo\""
 	}
-	if err := c.doJSON(ctx, "GET", "/api/v1/tags/web_info/", q, &requestOptions{
-		Referer: c.wwwHost + "/explore/tags/" + name + "/",
-	}, &resp); err != nil {
+	if err := c.graphQL(ctx, opHashtagHeader, map[string]any{"tag_name": name}, &resp, false, routeExplore); err != nil {
 		return nil, err
 	}
-	if len(resp.Data) == 0 || string(resp.Data) == "null" {
+	if resp.Tag == nil || resp.Tag.ID == "" {
 		return nil, fmt.Errorf("%w: hashtag %q", ErrNotFound, name)
 	}
-	var tag Hashtag
-	if err := json.Unmarshal(resp.Data, &tag); err != nil {
-		return nil, fmt.Errorf("%w: parse hashtag: %v", ErrUnexpectedResponse, err)
-	}
-	if tag.Name == "" {
-		tag.Name = name
-	}
-	tag.Raw = resp.Data
-	return &tag, nil
+	return &Hashtag{ID: resp.Tag.ID, Name: name}, nil
 }
 
-// GetHashtagPosts iterates over the recent posts under a hashtag.
-//
-// Endpoint: GET /api/v1/tags/<tag>/sections/?tab=recent
 func (c *Client) GetHashtagPosts(name string) *Iterator[*Post] {
-	return c.hashtagPosts(name, "recent")
+	return c.hashtagIterator(name, false)
 }
 
-// GetHashtagTopPosts iterates over the top (algorithmically ranked) posts
-// under a hashtag.
-//
-// Endpoint: GET /api/v1/tags/<tag>/sections/?tab=top
 func (c *Client) GetHashtagTopPosts(name string) *Iterator[*Post] {
-	return c.hashtagPosts(name, "top")
+	return c.hashtagIterator(name, false)
 }
 
-// GetHashtagClips iterates over reels (clips) under a hashtag.
-//
-// Endpoint: GET /api/v1/tags/<tag>/sections/?tab=clips
 func (c *Client) GetHashtagClips(name string) *Iterator[*Post] {
-	return c.hashtagPosts(name, "clips")
+	return c.hashtagIterator(name, true)
 }
 
-func (c *Client) hashtagPosts(name, tab string) *Iterator[*Post] {
-	name = strings.TrimPrefix(strings.ToLower(name), "#")
+func (c *Client) hashtagIterator(name string, clipsOnly bool) *Iterator[*Post] {
+	name = normalizeTag(name)
 	return newIterator(func(ctx context.Context, cursor string) (Page[*Post], error) {
-		form := url.Values{}
-		form.Set("tab", tab)
-		form.Set("include_persistent", "true")
-		if cursor != "" {
-			form.Set("max_id", cursor)
-			form.Set("page", "1")
-			form.Set("next_media_ids", "[]")
+		if name == "" {
+			return Page[*Post]{}, fmt.Errorf("instagram: hashtag: name required")
 		}
-		var resp struct {
-			Sections []struct {
-				LayoutContent struct {
-					Medias []struct {
-						Media json.RawMessage `json:"media"`
-					} `json:"medias"`
-				} `json:"layout_content"`
-			} `json:"sections"`
-			NextMaxID     string `json:"next_max_id"`
-			MoreAvailable bool   `json:"more_available"`
-			Status        string `json:"status"`
+		state, err := decodeKeywordSearchCursor(cursor)
+		if err != nil {
+			return Page[*Post]{}, fmt.Errorf("instagram: hashtag: %w", err)
 		}
-		path := "/api/v1/tags/" + url.PathEscape(name) + "/sections/"
-		if err := c.doJSON(ctx, "POST", path, nil, &requestOptions{
-			FormBody: form,
-			Referer:  c.wwwHost + "/explore/tags/" + name + "/",
-		}, &resp); err != nil {
+		if cursor != "" && state.Query != "#"+name {
+			return Page[*Post]{}, fmt.Errorf("%w: cursor bound to %q, hashtag %q", ErrUnexpectedResponse, state.Query, "#"+name)
+		}
+		page, err := c.keywordSearchPage(ctx, "#"+name, state.After, clipsOnly)
+		if err != nil {
 			return Page[*Post]{}, err
 		}
-		var raws []json.RawMessage
-		for _, sec := range resp.Sections {
-			for _, m := range sec.LayoutContent.Medias {
-				if len(m.Media) > 0 {
-					raws = append(raws, m.Media)
-				}
+		if page.HasMore {
+			encoded, err := encodeKeywordSearchCursor(keywordSearchCursor{Query: "#" + name, After: page.NextCursor})
+			if err != nil {
+				return Page[*Post]{}, err
 			}
+			page.NextCursor = encoded
 		}
-		return parsePostList(raws, resp.NextMaxID, resp.MoreAvailable)
+		return page, nil
 	})
 }
 
-// FollowHashtag starts following a hashtag.
-//
-// Endpoint: POST /api/v1/web/tags/follow/<name>/
-//
-// Note: subject to write rate-limiting; see ErrWriteSoftBlock.
 func (c *Client) FollowHashtag(ctx context.Context, name string) error {
-	name = strings.TrimPrefix(strings.ToLower(name), "#")
-	return c.doJSON(ctx, "POST", "/api/v1/web/tags/follow/"+name+"/", nil, &requestOptions{IsWrite: true}, nil)
+	return fmt.Errorf("%w: following hashtags is not exposed by the current web client", ErrUnexpectedResponse)
 }
 
-// UnfollowHashtag stops following a hashtag.
-//
-// Endpoint: POST /api/v1/web/tags/unfollow/<name>/
 func (c *Client) UnfollowHashtag(ctx context.Context, name string) error {
-	name = strings.TrimPrefix(strings.ToLower(name), "#")
-	return c.doJSON(ctx, "POST", "/api/v1/web/tags/unfollow/"+name+"/", nil, &requestOptions{IsWrite: true}, nil)
+	return fmt.Errorf("%w: unfollowing hashtags is not exposed by the current web client", ErrUnexpectedResponse)
+}
+
+func normalizeTag(name string) string {
+	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(name)), "#")
 }

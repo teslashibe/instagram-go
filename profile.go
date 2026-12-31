@@ -9,59 +9,58 @@ import (
 	"strings"
 )
 
-// GetProfile fetches a user's full profile by username.
-//
-// Endpoint: GET /api/v1/users/web_profile_info/?username=<username>
 func (c *Client) GetProfile(ctx context.Context, username string) (*User, error) {
+	username = strings.TrimSpace(username)
 	if username == "" {
 		return nil, fmt.Errorf("instagram: GetProfile: username required")
 	}
-	q := url.Values{}
-	q.Set("username", username)
-
-	var resp struct {
-		Data struct {
-			User json.RawMessage `json:"user"`
-		} `json:"data"`
-		Status string `json:"status"`
+	c.usernamesMu.Lock()
+	cached := ""
+	for id, name := range c.usernames {
+		if strings.EqualFold(name, username) {
+			cached = id
+		}
 	}
-	if err := c.doJSON(ctx, "GET", "/api/v1/users/web_profile_info/", q, &requestOptions{
-		Referer: c.wwwHost + "/" + username + "/",
-	}, &resp); err != nil {
+	c.usernamesMu.Unlock()
+	if cached != "" {
+		return c.GetProfileByID(ctx, cached)
+	}
+	body, err := c.fetchDocument(ctx, "/"+url.PathEscape(username)+"/")
+	if err != nil {
 		return nil, err
 	}
-	if len(resp.Data.User) == 0 || string(resp.Data.User) == "null" {
+	m := reProfileID.FindSubmatch(body)
+	if m == nil {
 		return nil, fmt.Errorf("%w: user %q", ErrNotFound, username)
 	}
-	return parseUser(resp.Data.User)
+	id := string(m[1])
+	c.rememberUsername(id, username)
+	return c.GetProfileByID(ctx, id)
 }
 
-// GetProfileByID fetches a user's full profile by their numeric ID.
-//
-// Endpoint: GET /api/v1/users/<user_id>/info/
 func (c *Client) GetProfileByID(ctx context.Context, userID string) (*User, error) {
 	if userID == "" {
 		return nil, fmt.Errorf("instagram: GetProfileByID: userID required")
 	}
 	var resp struct {
-		User   json.RawMessage `json:"user"`
-		Status string          `json:"status"`
+		User json.RawMessage "json:\"user\""
 	}
-	if err := c.doJSON(ctx, "GET", "/api/v1/users/"+userID+"/info/", nil, nil, &resp); err != nil {
+	if err := c.graphQL(ctx, opProfilePageContent, profileContentVars(userID), &resp, false, routeProfile); err != nil {
 		return nil, err
 	}
 	if len(resp.User) == 0 || string(resp.User) == "null" {
 		return nil, fmt.Errorf("%w: user_id %q", ErrNotFound, userID)
 	}
-	return parseUser(resp.User)
+	u, err := parseUser(resp.User)
+	if err != nil {
+		return nil, err
+	}
+	if u.Username != "" {
+		c.rememberUsername(userID, u.Username)
+	}
+	return u, nil
 }
 
-// currentUser fetches the authenticated user via the by-id info endpoint
-// using DSUserID from the cookie set. Used for session validation in New.
-//
-// Note: /api/v1/accounts/current_user/ is more restricted on web sessions
-// and frequently returns 302-to-login even with a healthy session, so we
-// use the regular profile endpoint here.
 func (c *Client) currentUser(ctx context.Context) (*User, error) {
 	if c.cookies.DSUserID == "" {
 		return nil, fmt.Errorf("%w: DSUserID required for session validation", ErrInvalidAuth)
@@ -76,69 +75,101 @@ func (c *Client) currentUser(ctx context.Context) (*User, error) {
 	return u, nil
 }
 
-// parseUser unmarshals a user payload (possibly with numeric or string pk)
-// into a User struct, preserving the raw JSON for callers that need extra fields.
+func profileContentVars(userID string) map[string]any {
+	return mergeVars(map[string]any{"enable_integrity_filters": true, "id": userID},
+		pv("PolarisCannesGuardianExperienceEnabled", true),
+		pv("PolarisCASB976ProfileEnabled", false),
+		pv("PolarisProfileInformTreatmentBannerEnabled", false),
+		pv("PolarisWebSchoolsEnabled", false),
+		pv("PolarisProfileRingsGradientEnabled", true),
+		pv("PolarisLegalReportEnabled", false),
+		pv("PolarisRepostsConsumptionEnabled", true),
+		pv("PolarisShortDramaEnabled", true),
+	)
+}
+
+func (c *Client) rememberUsername(userID, username string) {
+	c.usernamesMu.Lock()
+	c.usernames[userID] = username
+	c.usernamesMu.Unlock()
+}
+
+func (c *Client) usernameFor(ctx context.Context, userID string) (string, error) {
+	c.usernamesMu.Lock()
+	name := c.usernames[userID]
+	c.usernamesMu.Unlock()
+	if name != "" {
+		return name, nil
+	}
+	u, err := c.GetProfileByID(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	return u.Username, nil
+}
+
 func parseUser(raw json.RawMessage) (*User, error) {
-	// Local view — also captures the alternate ID fields Instagram uses.
 	var aux struct {
-		PK     json.RawMessage `json:"pk"`
-		PKID   json.RawMessage `json:"pk_id"`
-		ID     json.RawMessage `json:"id"`
-		UserID json.RawMessage `json:"user_id"`
+		PK     json.RawMessage "json:\"pk\""
+		PKID   json.RawMessage "json:\"pk_id\""
+		ID     json.RawMessage "json:\"id\""
+		UserID json.RawMessage "json:\"user_id\""
 
-		Username       string `json:"username"`
-		FullName       string `json:"full_name"`
-		Biography      string `json:"biography"`
-		ExternalURL    string `json:"external_url"`
-		ProfilePicURL  string `json:"profile_pic_url"`
-		ProfilePicHD   string `json:"profile_pic_url_hd"`
-		IsPrivate      bool   `json:"is_private"`
-		IsVerified     bool   `json:"is_verified"`
-		IsBusiness     bool   `json:"is_business"`
-		IsProfessional bool   `json:"is_professional_account"`
-		BusinessCat    string `json:"business_category_name"`
-		Category       string `json:"category_name"`
+		Username       string "json:\"username\""
+		FullName       string "json:\"full_name\""
+		Biography      string "json:\"biography\""
+		ExternalURL    string "json:\"external_url\""
+		ProfilePicURL  string "json:\"profile_pic_url\""
+		ProfilePicHD   string "json:\"profile_pic_url_hd\""
+		IsPrivate      bool   "json:\"is_private\""
+		IsVerified     bool   "json:\"is_verified\""
+		IsBusiness     bool   "json:\"is_business\""
+		IsProfessional bool   "json:\"is_professional_account\""
+		BusinessCat    string "json:\"business_category_name\""
+		Category       string "json:\"category_name\""
 
-		FollowerCount  any `json:"follower_count"`
-		FollowingCount any `json:"following_count"`
-		MediaCount     any `json:"media_count"`
-		TotalIGTV      any `json:"total_igtv_videos"`
+		FollowerCount  any "json:\"follower_count\""
+		FollowingCount any "json:\"following_count\""
+		MediaCount     any "json:\"media_count\""
+		TotalIGTV      any "json:\"total_igtv_videos\""
 
-		HasReels   bool `json:"has_clips"`
-		HasGuides  bool `json:"has_guides"`
-		HasChain   bool `json:"has_chaining"`
-		HasReelsHL bool `json:"has_highlight_reels"`
+		HasReels   bool "json:\"has_clips\""
+		HasGuides  bool "json:\"has_guides\""
+		HasChain   bool "json:\"has_chaining\""
+		HasReelsHL bool "json:\"has_highlight_reels\""
 
-		HideLikeViewCnt bool `json:"hide_like_and_view_counts"`
+		HideLikeViewCnt bool "json:\"hide_like_and_view_counts\""
 
-		PublicEmail   string `json:"public_email"`
-		PublicPhone   string `json:"public_phone_number"`
-		ContactPhone  string `json:"contact_phone_number"`
-		AddressStreet string `json:"address_street"`
-		City          string `json:"city_name"`
-		Zip           string `json:"zip"`
+		PublicEmail   string "json:\"public_email\""
+		PublicPhone   string "json:\"public_phone_number\""
+		ContactPhone  string "json:\"contact_phone_number\""
+		AddressStreet string "json:\"address_street\""
+		City          string "json:\"city_name\""
+		Zip           string "json:\"zip\""
 
-		AccountType any `json:"account_type"`
+		AccountType any      "json:\"account_type\""
+		Pronouns    []string "json:\"pronouns\""
 
-		Pronouns []string `json:"pronouns"`
+		SearchSERPType      string "json:\"search_serp_type\""
+		SearchSocialContext string "json:\"search_social_context\""
+		SocialContext       string "json:\"social_context\""
+		IsSearchBoosted     bool   "json:\"is_verified_search_boosted\""
 
-		SearchSERPType      string `json:"search_serp_type"`
-		SearchSocialContext string `json:"search_social_context"`
-		SocialContext       string `json:"social_context"`
-		IsSearchBoosted     bool   `json:"is_verified_search_boosted"`
+		Friendship *FriendshipStatus "json:\"friendship_status\""
 
-		Friendship *FriendshipStatus `json:"friendship_status"`
+		BioLinks []struct {
+			URL string "json:\"url\""
+		} "json:\"bio_links\""
 
-		// /web_profile_info/ uses edge_followed_by/edge_follow with .count.
 		EdgeFollowedBy *struct {
-			Count int `json:"count"`
-		} `json:"edge_followed_by"`
+			Count int "json:\"count\""
+		} "json:\"edge_followed_by\""
 		EdgeFollow *struct {
-			Count int `json:"count"`
-		} `json:"edge_follow"`
+			Count int "json:\"count\""
+		} "json:\"edge_follow\""
 		EdgeOwnerToTimelineMedia *struct {
-			Count int `json:"count"`
-		} `json:"edge_owner_to_timeline_media"`
+			Count int "json:\"count\""
+		} "json:\"edge_owner_to_timeline_media\""
 	}
 	if err := json.Unmarshal(raw, &aux); err != nil {
 		return nil, fmt.Errorf("%w: parse user: %v", ErrUnexpectedResponse, err)
@@ -162,13 +193,17 @@ func parseUser(raw json.RawMessage) (*User, error) {
 	if media == 0 && aux.EdgeOwnerToTimelineMedia != nil {
 		media = aux.EdgeOwnerToTimelineMedia.Count
 	}
+	externalURL := aux.ExternalURL
+	if externalURL == "" && len(aux.BioLinks) > 0 {
+		externalURL = aux.BioLinks[0].URL
+	}
 
 	return &User{
 		ID:                  id,
 		Username:            aux.Username,
 		FullName:            aux.FullName,
 		Biography:           aux.Biography,
-		ExternalURL:         aux.ExternalURL,
+		ExternalURL:         externalURL,
 		ProfilePicURL:       aux.ProfilePicURL,
 		ProfilePicURLHD:     aux.ProfilePicHD,
 		IsPrivate:           aux.IsPrivate,
@@ -203,7 +238,6 @@ func parseUser(raw json.RawMessage) (*User, error) {
 	}, nil
 }
 
-// stringifyID returns the first non-empty ID, normalised to string.
 func stringifyID(vals ...any) string {
 	for _, v := range vals {
 		switch t := v.(type) {

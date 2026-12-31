@@ -7,7 +7,6 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// GetStoryTrayInput is the typed input for instagram_get_story_tray.
 type GetStoryTrayInput struct{}
 
 func getStoryTray(ctx context.Context, c *instagram.Client, _ GetStoryTrayInput) (any, error) {
@@ -18,7 +17,6 @@ func getStoryTray(ctx context.Context, c *instagram.Client, _ GetStoryTrayInput)
 	return mcptool.PageOf(res, "", maxLimit), nil
 }
 
-// GetUserStoriesInput is the typed input for instagram_get_user_stories.
 type GetUserStoriesInput struct {
 	UserID string `json:"user_id" jsonschema:"description=numeric Instagram user ID whose current story to fetch,required"`
 }
@@ -27,7 +25,6 @@ func getUserStories(ctx context.Context, c *instagram.Client, in GetUserStoriesI
 	return c.GetUserStories(ctx, in.UserID)
 }
 
-// GetHighlightsInput is the typed input for instagram_get_highlights.
 type GetHighlightsInput struct {
 	UserID string `json:"user_id" jsonschema:"description=numeric Instagram user ID whose saved story highlights to fetch,required"`
 }
@@ -40,7 +37,6 @@ func getHighlights(ctx context.Context, c *instagram.Client, in GetHighlightsInp
 	return mcptool.PageOf(res, "", maxLimit), nil
 }
 
-// GetReelsMediaInput is the typed input for instagram_get_reels_media.
 type GetReelsMediaInput struct {
 	ReelIDs []string `json:"reel_ids" jsonschema:"description=story reel IDs (numeric user IDs for live stories or 'highlight:<id>' for highlights),required"`
 }
@@ -49,7 +45,6 @@ func getReelsMedia(ctx context.Context, c *instagram.Client, in GetReelsMediaInp
 	return c.GetReelsMedia(ctx, in.ReelIDs)
 }
 
-// MarkStorySeenInput is the typed input for instagram_mark_story_seen.
 type MarkStorySeenInput struct {
 	ReelID  string `json:"reel_id" jsonschema:"description=story reel ID the media item belongs to,required"`
 	MediaPK string `json:"media_pk" jsonschema:"description=numeric story media ID to mark as seen,required"`

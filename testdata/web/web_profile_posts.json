@@ -1,0 +1,211 @@
+{
+ "data": {
+  "xdt_api__v1__feed__user_timeline_graphql_connection": {
+   "edges": [
+    {
+     "cursor": "CURSOR",
+     "node": {
+      "pk": "MEDIA_PK",
+      "id": "MEDIA_PK_USER_PK",
+      "code": "Dg9JAcch-b6",
+      "__typename": "XDTMediaDict",
+      "media_type": 2,
+      "product_type": "clips",
+      "taken_at": 1797354006,
+      "like_count": 128705,
+      "comment_count": 536,
+      "view_count": null,
+      "has_liked": false,
+      "is_paid_partnership": false,
+      "original_width": 1080,
+      "original_height": 1920,
+      "has_audio": true,
+      "carousel_media_count": null,
+      "commenting_disabled_for_viewer": null,
+      "comments_disabled": null,
+      "caption": {
+       "pk": "CAPTION_PK",
+       "text": "A redacted caption",
+       "created_at": 1797354006
+      },
+      "user": {
+       "pk": "USER_PK",
+       "id": "USER_PK",
+       "username": "username",
+       "full_name": "Full Name",
+       "is_private": false,
+       "is_verified": false,
+       "profile_pic_url": "https://example.invalid/pic.jpg",
+       "is_unpublished": false,
+       "friendship_status": {
+        "following": false,
+        "is_bestie": false,
+        "is_feed_favorite": false,
+        "is_restricted": false
+       }
+      },
+      "image_versions2": {
+       "candidates": [
+        {
+         "url": "https://example.invalid/img.jpg",
+         "width": 1080,
+         "height": 1920
+        }
+       ]
+      },
+      "video_versions": [
+       {
+        "url": "https://example.invalid/video.mp4",
+        "width": 1080,
+        "height": 1920,
+        "type": 101
+       }
+      ],
+      "video_dash_manifest": null,
+      "is_dash_eligible": false,
+      "number_of_qualities": 1,
+      "accessibility_caption": "Redacted"
+     }
+    },
+    {
+     "cursor": "CURSOR",
+     "node": {
+      "pk": "MEDIA_PK",
+      "id": "MEDIA_PK_USER_PK",
+      "code": "Df147tCiAyB",
+      "__typename": "XDTMediaDict",
+      "media_type": 8,
+      "product_type": "carousel_container",
+      "taken_at": 1794917109,
+      "like_count": 29066,
+      "comment_count": 342,
+      "view_count": null,
+      "has_liked": false,
+      "is_paid_partnership": true,
+      "original_width": 1080,
+      "original_height": 1350,
+      "has_audio": null,
+      "carousel_media_count": 3,
+      "commenting_disabled_for_viewer": null,
+      "comments_disabled": null,
+      "caption": {
+       "pk": "CAPTION_PK",
+       "text": "A redacted caption",
+       "created_at": 1794917109
+      },
+      "user": {
+       "pk": "USER_PK",
+       "id": "USER_PK",
+       "username": "username",
+       "full_name": "Full Name",
+       "is_private": false,
+       "is_verified": false,
+       "profile_pic_url": "https://example.invalid/pic.jpg",
+       "is_unpublished": false,
+       "friendship_status": {
+        "following": true,
+        "is_bestie": false,
+        "is_feed_favorite": false,
+        "is_restricted": false
+       }
+      },
+      "image_versions2": {
+       "candidates": [
+        {
+         "url": "https://example.invalid/img.jpg",
+         "width": 1080,
+         "height": 1350
+        }
+       ]
+      },
+      "video_versions": [],
+      "video_dash_manifest": null,
+      "is_dash_eligible": false,
+      "number_of_qualities": 1,
+      "carousel_media": [
+       {
+        "pk": "CAROUSEL_PK_0",
+        "id": "CAROUSEL_PK_0_USER_PK",
+        "code": "Df124JiIJvq",
+        "__typename": null,
+        "media_type": 1,
+        "product_type": "carousel_item",
+        "original_width": 1080,
+        "original_height": 1350,
+        "has_audio": null,
+        "caption": null,
+        "user": {
+         "pk": "USER_PK",
+         "id": "USER_PK",
+         "username": "username",
+         "full_name": "Full Name",
+         "is_private": false,
+         "is_verified": false,
+         "profile_pic_url": "https://example.invalid/pic.jpg",
+         "is_unpublished": false
+        },
+        "image_versions2": {
+         "candidates": [
+          {
+           "url": "https://example.invalid/img.jpg",
+           "width": 1080,
+           "height": 1350
+          }
+         ]
+        },
+        "video_versions": [],
+        "video_dash_manifest": null,
+        "is_dash_eligible": false,
+        "number_of_qualities": 1,
+        "accessibility_caption": "Redacted"
+       },
+       {
+        "pk": "CAROUSEL_PK_1",
+        "id": "CAROUSEL_PK_1_USER_PK",
+        "code": "Df124OYIbkI",
+        "__typename": null,
+        "media_type": 1,
+        "product_type": "carousel_item",
+        "original_width": 2046,
+        "original_height": 1856,
+        "has_audio": null,
+        "caption": null,
+        "user": {
+         "pk": "USER_PK",
+         "id": "USER_PK",
+         "username": "username",
+         "full_name": "Full Name",
+         "is_private": false,
+         "is_verified": false,
+         "profile_pic_url": "https://example.invalid/pic.jpg",
+         "is_unpublished": false
+        },
+        "image_versions2": {
+         "candidates": [
+          {
+           "url": "https://example.invalid/img.jpg",
+           "width": 2046,
+           "height": 1856
+          }
+         ]
+        },
+        "video_versions": [],
+        "video_dash_manifest": null,
+        "is_dash_eligible": false,
+        "number_of_qualities": 1,
+        "accessibility_caption": "Redacted"
+       }
+      ],
+      "accessibility_caption": "Redacted"
+     }
+    }
+   ],
+   "page_info": {
+    "end_cursor": "NEXT_CURSOR",
+    "has_next_page": true,
+    "has_previous_page": false,
+    "start_cursor": null
+   }
+  }
+ }
+}

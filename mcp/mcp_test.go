@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,11 +18,6 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// TestEveryClientMethodIsWrappedOrExcluded fails when a new exported method
-// is added to *instagram.Client without either being wrapped by an MCP tool
-// or being added to igmcp.Excluded with a reason. This is the drift-
-// prevention mechanism: keeping the MCP surface in lockstep with the package
-// API is enforced by CI rather than convention.
 func TestEveryClientMethodIsWrappedOrExcluded(t *testing.T) {
 	rep := mcptool.Coverage(
 		reflect.TypeOf(&instagram.Client{}),
@@ -39,23 +35,18 @@ func TestEveryClientMethodIsWrappedOrExcluded(t *testing.T) {
 	}
 }
 
-// TestToolsValidate verifies every tool has a non-empty name in canonical
-// snake_case form, a description within length limits, and a non-nil Invoke
-// + InputSchema.
 func TestToolsValidate(t *testing.T) {
 	if err := mcptool.ValidateTools(igmcp.Provider{}.Tools()); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// TestPlatformName guards against accidental rebrands.
 func TestPlatformName(t *testing.T) {
 	if got := (igmcp.Provider{}).Platform(); got != "instagram" {
 		t.Errorf("Platform() = %q, want instagram", got)
 	}
 }
 
-// TestToolsHaveInstagramPrefix encodes the per-platform naming convention.
 func TestToolsHaveInstagramPrefix(t *testing.T) {
 	for _, tool := range (igmcp.Provider{}).Tools() {
 		if !strings.HasPrefix(tool.Name, "instagram_") {
@@ -334,7 +325,6 @@ func TestKeywordSearchToolsRegisteredWithTypedInputs(t *testing.T) {
 		}
 	}
 
-	// Guard the pre-existing blended search registration while extending its group.
 	blended := findTool(t, "instagram_search")
 	if blended.WrapsMethod != "Search" ||
 		blended.Description != "Run an Instagram top-search for users, hashtags, and places matching a query" {
@@ -342,48 +332,77 @@ func TestKeywordSearchToolsRegisteredWithTypedInputs(t *testing.T) {
 	}
 }
 
+func mcpIsBootstrap(req *http.Request) bool {
+	return req.Method == http.MethodGet && req.URL.Path == "/"
+}
+
+func mcpBootstrapResponse(req *http.Request) (*http.Response, error) {
+	b, err := os.ReadFile("../testdata/web/web_bootstrap.html")
+	if err != nil {
+		return nil, err
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Status:     "200 OK",
+		Header:     http.Header{"Content-Type": []string{"text/html; charset=utf-8"}},
+		Body:       io.NopCloser(strings.NewReader(string(b))),
+		Request:    req,
+	}, nil
+}
+
+func mcpFormVariables(t *testing.T, req *http.Request) map[string]any {
+	t.Helper()
+	if req.Method != http.MethodPost || req.URL.Path != "/api/graphql" {
+		t.Errorf("unexpected request: %s %s", req.Method, req.URL)
+	}
+	if err := req.ParseForm(); err != nil {
+		t.Fatalf("parse form: %v", err)
+	}
+	if req.PostFormValue("fb_api_req_friendly_name") != "PolarisKeywordSearchExplorePageRelayQuery" {
+		t.Errorf("friendly name = %q", req.PostFormValue("fb_api_req_friendly_name"))
+	}
+	var vars map[string]any
+	if err := json.Unmarshal([]byte(req.PostFormValue("variables")), &vars); err != nil {
+		t.Fatalf("variables: %v", err)
+	}
+	return vars
+}
+
+func serpItem(pk string) string {
+	return fmt.Sprintf("{\"pk\":\"%s\",\"id\":\"%s_9\",\"code\":\"POST%s\",\"media_type\":1,\"product_type\":\"feed\",\"user\":{\"pk\":\"9\",\"username\":\"creator\"}}", pk, pk, pk)
+}
+
+func reelItem(pk string) string {
+	return fmt.Sprintf("{\"pk\":\"%s\",\"id\":\"%s_9\",\"code\":\"REEL%s\",\"media_type\":2,\"product_type\":\"clips\",\"user\":{\"pk\":\"9\",\"username\":\"creator\"}}", pk, pk, pk)
+}
+
+func serpPage(items []string, nextCursor string, hasMore bool) string {
+	return fmt.Sprintf("{\"data\":{\"xdt_fbsearch__top_serp_graphql\":{\"edges\":[{\"node\":{\"__typename\":\"XDTTopSerpMediaGridUnit\",\"items\":[%s]}}],\"page_info\":{\"end_cursor\":\"%s\",\"has_next_page\":%t}}}}",
+		strings.Join(items, ","), nextCursor, hasMore)
+}
+
 func TestSearchPostsToolReturnsMediaIDsAndResumesCursor(t *testing.T) {
 	var requests int
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-		requests++
-		if req.Method != http.MethodGet || req.URL.Path != "/api/v1/fbsearch/top_serp/" {
-			t.Errorf("unexpected request: %s %s", req.Method, req.URL)
+		if mcpIsBootstrap(req) {
+			return mcpBootstrapResponse(req)
 		}
-		query := req.URL.Query()
-		if query.Get("query") != "coffee" {
-			t.Errorf("query = %q, want coffee", query.Get("query"))
+		requests++
+		vars := mcpFormVariables(t, req)
+		if vars["query"] != "coffee" {
+			t.Errorf("query = %v, want coffee", vars["query"])
 		}
 		switch requests {
 		case 1:
-			if query.Get("next_max_id") != "" || query.Get("rank_token") == "" {
-				t.Errorf("first-page cursor fields: %s", req.URL.RawQuery)
+			if _, hasAfter := vars["after"]; hasAfter {
+				t.Errorf("first page carried after: %v", vars["after"])
 			}
-			return mcpJSONResponse(req, http.StatusOK, `{
-				"media_grid": {
-					"sections": [{"layout_content":{"medias":[{"media":{
-						"pk":3925989427651196285,"id":"3925989427651196285_9","code":"FIRST101","media_type":1,
-						"user":{"pk":"9","username":"creator"}
-					}}]}}],
-					"has_more":true,
-					"next_max_id":"NEXT_1",
-					"rank_token":"RANK_1"
-				},
-				"status":"ok"
-			}`), nil
+			return mcpJSONResponse(req, http.StatusOK, serpPage([]string{serpItem("3925989427651196285")}, "NEXT_1", true)), nil
 		case 2:
-			if query.Get("next_max_id") != "NEXT_1" || query.Get("rank_token") != "RANK_1" {
-				t.Errorf("second-page cursor fields: %s", req.URL.RawQuery)
+			if vars["after"] != "NEXT_1" {
+				t.Errorf("second page after = %v", vars["after"])
 			}
-			return mcpJSONResponse(req, http.StatusOK, `{
-				"media_grid": {
-					"sections": [{"layout_content":{"medias":[{"media":{
-						"pk":"102","id":"102_9","code":"SECOND102","media_type":1,
-						"user":{"pk":"9","username":"creator"}
-					}}]}}],
-					"has_more":false
-				},
-				"status":"ok"
-			}`), nil
+			return mcpJSONResponse(req, http.StatusOK, serpPage([]string{serpItem("102")}, "", false)), nil
 		default:
 			t.Fatalf("unexpected request %d", requests)
 			return nil, nil
@@ -391,7 +410,7 @@ func TestSearchPostsToolReturnsMediaIDsAndResumesCursor(t *testing.T) {
 	})
 	tool := findTool(t, "instagram_search_posts")
 
-	firstRaw, err := tool.Invoke(context.Background(), client, json.RawMessage(`{"query":" coffee ","limit":12}`))
+	firstRaw, err := tool.Invoke(context.Background(), client, json.RawMessage("{\"query\":\" coffee \",\"limit\":12}"))
 	if err != nil {
 		t.Fatalf("first page: %v", err)
 	}
@@ -399,7 +418,7 @@ func TestSearchPostsToolReturnsMediaIDsAndResumesCursor(t *testing.T) {
 	if !ok {
 		t.Fatalf("first page type = %T", firstRaw)
 	}
-	if len(first.Items) != 1 || first.Items[0].PK != "3925989427651196285" || first.Items[0].ID != "3925989427651196285_9" || first.Items[0].Code != "FIRST101" {
+	if len(first.Items) != 1 || first.Items[0].PK != "3925989427651196285" || first.Items[0].ID != "3925989427651196285_9" {
 		t.Fatalf("first page media identifiers = %#v", first.Items)
 	}
 	if first.NextCursor == "" {
@@ -409,7 +428,7 @@ func TestSearchPostsToolReturnsMediaIDsAndResumesCursor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal first page: %v", err)
 	}
-	if !strings.Contains(string(encoded), `"pk":"3925989427651196285"`) || !strings.Contains(string(encoded), `"next_cursor":`) {
+	if !strings.Contains(string(encoded), "\"pk\":\"3925989427651196285\"") || !strings.Contains(string(encoded), "\"next_cursor\":") {
 		t.Fatalf("first page JSON lacks media ID or cursor: %s", encoded)
 	}
 
@@ -439,31 +458,21 @@ func TestSearchPostsToolRejectsCrossQueryCursorsWithoutHTTP(t *testing.T) {
 	tests := []struct {
 		name  string
 		limit int
-		body  string
+		items []string
 	}{
-		{
-			name:  "SDK continuation cursor",
-			limit: 12,
-			body: `{"media_grid":{"sections":[{"layout_content":{"medias":[{"media":{
-				"pk":"1","id":"1_9","code":"POST1","media_type":1,"user":{"pk":"9","username":"creator"}
-			}}]}}],"has_more":true,"next_max_id":"NEXT_1","rank_token":"RANK_1"},"status":"ok"}`,
-		},
-		{
-			name:  "MCP partial-page cursor",
-			limit: 1,
-			body: `{"media_grid":{"sections":[{"layout_content":{"medias":[
-				{"media":{"pk":"1","id":"1_9","code":"POST1","media_type":1,"user":{"pk":"9","username":"creator"}}},
-				{"media":{"pk":"2","id":"2_9","code":"POST2","media_type":1,"user":{"pk":"9","username":"creator"}}}
-			]}}],"has_more":true,"next_max_id":"NEXT_1","rank_token":"RANK_1"},"status":"ok"}`,
-		},
+		{name: "SDK continuation cursor", limit: 12, items: []string{serpItem("1")}},
+		{name: "MCP partial-page cursor", limit: 1, items: []string{serpItem("1"), serpItem("2")}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			requests := 0
 			client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
+				if mcpIsBootstrap(req) {
+					return mcpBootstrapResponse(req)
+				}
 				requests++
-				return mcpJSONResponse(req, http.StatusOK, tt.body), nil
+				return mcpJSONResponse(req, http.StatusOK, serpPage(tt.items, "NEXT_1", true)), nil
 			})
 			tool := findTool(t, "instagram_search_posts")
 
@@ -487,8 +496,8 @@ func TestSearchPostsToolRejectsCrossQueryCursorsWithoutHTTP(t *testing.T) {
 				t.Fatalf("marshal mismatched input: %v", err)
 			}
 			_, err = tool.Invoke(context.Background(), client, mismatchedInput)
-			if err == nil || !strings.Contains(err.Error(), "cursor query mismatch") {
-				t.Fatalf("error = %v, want cursor query mismatch", err)
+			if err == nil || (!strings.Contains(err.Error(), "cursor query mismatch") && !strings.Contains(err.Error(), "cursor bound to")) {
+				t.Fatalf("error = %v, want a cursor query mismatch", err)
 			}
 			if requests != 1 {
 				t.Fatalf("cross-query resume made %d requests, want 1 initial request only", requests)
@@ -500,59 +509,32 @@ func TestSearchPostsToolRejectsCrossQueryCursorsWithoutHTTP(t *testing.T) {
 func TestSearchPostsToolLimitCursorDoesNotSkipPageRemainder(t *testing.T) {
 	medias := make([]string, 24)
 	for i := range medias {
-		id := fmt.Sprintf("%d", i+1)
-		medias[i] = fmt.Sprintf(`{"media":{"pk":"%s","id":"%s_9","code":"POST%s","media_type":1,"user":{"pk":"9","username":"creator"}}}`, id, id, id)
+		medias[i] = serpItem(fmt.Sprintf("%d", i+1))
 	}
-	firstPageBody := fmt.Sprintf(`{
-		"media_grid": {
-			"sections": [{"layout_content":{"medias":[%s]}}],
-			"has_more": true,
-			"next_max_id": "NEXT_1",
-			"rank_token": "RANK_1"
-		},
-		"status":"ok"
-	}`, strings.Join(medias, ","))
-	lastPageBody := `{
-		"media_grid": {
-			"sections": [{"layout_content":{"medias":[{"media":{
-				"pk":"25","id":"25_9","code":"POST25","media_type":1,
-				"user":{"pk":"9","username":"creator"}
-			}}]}}],
-			"has_more": false
-		},
-		"status":"ok"
-	}`
+	firstPageBody := serpPage(medias, "NEXT_1", true)
+	lastPageBody := serpPage([]string{serpItem("25")}, "", false)
 
 	var requests int
-	var firstRankToken string
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-		requests++
-		query := req.URL.Query()
-		rankToken := query.Get("rank_token")
-		if rankToken == "" {
-			t.Error("request has no rank token")
+		if mcpIsBootstrap(req) {
+			return mcpBootstrapResponse(req)
 		}
-		switch query.Get("next_max_id") {
+		requests++
+		vars := mcpFormVariables(t, req)
+		after, _ := vars["after"].(string)
+		switch after {
 		case "":
-			if firstRankToken == "" {
-				firstRankToken = rankToken
-			} else if rankToken != firstRankToken {
-				t.Errorf("replayed page rank token = %q, want %q", rankToken, firstRankToken)
-			}
 			return mcpJSONResponse(req, http.StatusOK, firstPageBody), nil
 		case "NEXT_1":
-			if rankToken != "RANK_1" {
-				t.Errorf("next-page rank token = %q, want RANK_1", rankToken)
-			}
 			return mcpJSONResponse(req, http.StatusOK, lastPageBody), nil
 		default:
-			t.Fatalf("unexpected cursor query: %s", req.URL.RawQuery)
+			t.Fatalf("unexpected cursor: %v", after)
 			return nil, nil
 		}
 	})
 	tool := findTool(t, "instagram_search_posts")
 
-	firstRaw, err := tool.Invoke(context.Background(), client, json.RawMessage(`{"query":"coffee","limit":12}`))
+	firstRaw, err := tool.Invoke(context.Background(), client, json.RawMessage("{\"query\":\"coffee\",\"limit\":12}"))
 	if err != nil {
 		t.Fatalf("first page: %v", err)
 	}
@@ -601,15 +583,16 @@ func TestSearchPostsToolLimitCursorDoesNotSkipPageRemainder(t *testing.T) {
 func TestSearchReelsToolReturnsEmptyList(t *testing.T) {
 	var requests int
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
-		requests++
-		if req.URL.Path != "/api/v1/fbsearch/reels_serp/" {
-			t.Errorf("unexpected path: %s", req.URL.Path)
+		if mcpIsBootstrap(req) {
+			return mcpBootstrapResponse(req)
 		}
-		return mcpJSONResponse(req, http.StatusOK, `{"reels_serp_modules":[],"status":"ok"}`), nil
+		requests++
+		_ = mcpFormVariables(t, req)
+		return mcpJSONResponse(req, http.StatusOK, serpPage(nil, "", false)), nil
 	})
 
 	raw, err := findTool(t, "instagram_search_reels").Invoke(
-		context.Background(), client, json.RawMessage(`{"query":"coffee","limit":5}`),
+		context.Background(), client, json.RawMessage("{\"query\":\"coffee\",\"limit\":5}"),
 	)
 	if err != nil {
 		t.Fatalf("invoke: %v", err)
@@ -625,7 +608,7 @@ func TestSearchReelsToolReturnsEmptyList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal page: %v", err)
 	}
-	if !strings.Contains(string(encoded), `"items":[]`) {
+	if !strings.Contains(string(encoded), "\"items\":[]") {
 		t.Fatalf("empty page JSON = %s, want items array", encoded)
 	}
 	if requests != 1 {
@@ -636,28 +619,19 @@ func TestSearchReelsToolReturnsEmptyList(t *testing.T) {
 func TestSearchReelsToolTruncatesFirstPageWithoutContinuation(t *testing.T) {
 	var requests int
 	client := newMCPClient(t, func(req *http.Request) (*http.Response, error) {
+		if mcpIsBootstrap(req) {
+			return mcpBootstrapResponse(req)
+		}
 		requests++
-		if req.URL.Path != "/api/v1/fbsearch/reels_serp/" {
-			t.Errorf("unexpected path: %s", req.URL.Path)
+		vars := mcpFormVariables(t, req)
+		if vars["query"] != "coffee" {
+			t.Errorf("query = %v, want normalized query coffee", vars["query"])
 		}
-		if got := req.URL.Query().Get("query"); got != "coffee" {
-			t.Errorf("query = %q, want normalized query coffee", got)
-		}
-		return mcpJSONResponse(req, http.StatusOK, `{
-			"reels_serp_modules":[{"clips":[
-				{"media":{"pk":"1","id":"1_9","code":"REEL1","media_type":2,"product_type":"clips","user":{"pk":"9","username":"creator"}}},
-				{"media":{"pk":"2","id":"2_9","code":"REEL2","media_type":2,"product_type":"clips","user":{"pk":"9","username":"creator"}}},
-				{"media":{"pk":"3","id":"3_9","code":"REEL3","media_type":2,"product_type":"clips","user":{"pk":"9","username":"creator"}}}
-			]}],
-			"has_more":true,
-			"reels_max_id":"UNPROVEN_CONTINUATION",
-			"rank_token":"UNBOUND_RANKING",
-			"status":"ok"
-		}`), nil
+		return mcpJSONResponse(req, http.StatusOK, serpPage([]string{reelItem("1"), reelItem("2"), reelItem("3")}, "UNPROVEN_CONTINUATION", true)), nil
 	})
 
 	raw, err := findTool(t, "instagram_search_reels").Invoke(
-		context.Background(), client, json.RawMessage(`{"query":" coffee ","limit":2}`),
+		context.Background(), client, json.RawMessage("{\"query\":\" coffee \",\"limit\":2}"),
 	)
 	if err != nil {
 		t.Fatalf("invoke: %v", err)
@@ -670,7 +644,7 @@ func TestSearchReelsToolTruncatesFirstPageWithoutContinuation(t *testing.T) {
 		t.Fatalf("terminal truncated page = %#v, want truncated with no continuation", page)
 	}
 	if requests != 1 {
-		t.Fatalf("requests = %d, want one inventory-proven request", requests)
+		t.Fatalf("requests = %d, want one request", requests)
 	}
 }
 

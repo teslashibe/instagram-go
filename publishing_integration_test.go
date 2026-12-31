@@ -12,8 +12,6 @@ import (
 	instagram "github.com/teslashibe/instagram-go"
 )
 
-// TestIntegration_PublishDisposableBurnerMedia is deliberately one serial test:
-// every created ID is registered for exact-ID cleanup before verification.
 func TestIntegration_PublishDisposableBurnerMedia(t *testing.T) {
 	if os.Getenv("IG_PUBLISH_LIVE_TEST") != "1" {
 		t.Skip("set IG_PUBLISH_LIVE_TEST=1 for burner publishing verification")

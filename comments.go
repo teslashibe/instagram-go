@@ -4,130 +4,289 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strconv"
 )
 
-// GetComments iterates over the top-level comments on a post.
-//
-// mediaPK is the numeric pk of the post (Post.PK or Post.ID up to '_').
-//
-// Endpoint: GET /api/v1/media/<media_pk>/comments/
 func (c *Client) GetComments(mediaPK string) *Iterator[*Comment] {
 	return newIterator(func(ctx context.Context, cursor string) (Page[*Comment], error) {
-		q := url.Values{}
-		q.Set("can_support_threading", "true")
-		q.Set("permalink_enabled", "false")
-		if cursor != "" {
-			q.Set("min_id", cursor)
-		}
+		vars := mergeVarsList(map[string]any{
+			"after":    nullableString(cursor),
+			"before":   nil,
+			"first":    12,
+			"last":     nil,
+			"media_id": mediaPK,
+		}, commentVars())
 		var resp struct {
-			Comments        []json.RawMessage `json:"comments"`
-			NextMinID       string            `json:"next_min_id"`
-			NextMaxID       string            `json:"next_max_id"`
-			HasMoreComments bool              `json:"has_more_comments"`
-			Status          string            `json:"status"`
+			Media *struct {
+				Comments pageConnection "json:\"comments_connection\""
+			} "json:\"comments_media\""
 		}
-		if err := c.doJSON(ctx, "GET", "/api/v1/media/"+mediaPK+"/comments/", q, nil, &resp); err != nil {
+		if err := c.graphQL(ctx, opPostComments, vars, &resp, false, routeExplore); err != nil {
 			return Page[*Comment]{}, err
 		}
-		out, err := parseCommentList(resp.Comments)
-		if err != nil {
-			return Page[*Comment]{}, err
+		if resp.Media == nil {
+			return Page[*Comment]{}, nil
 		}
-		next := resp.NextMinID
-		if next == "" {
-			next = resp.NextMaxID
-		}
-		return Page[*Comment]{
-			Items:      out,
-			NextCursor: next,
-			HasMore:    resp.HasMoreComments,
-		}, nil
+		return connectionCommentPage(resp.Media.Comments)
 	})
 }
 
-// GetCommentReplies iterates over the child replies under a parent comment.
-//
-// Endpoint: GET /api/v1/media/<media_pk>/comments/<parent_id>/child_comments/
+func commentVars() []map[string]any {
+	return []map[string]any{
+		pv("PolarisIsMobileWeb", false),
+		pv("PolarisLikedByAuthorBadgeEnabled", true),
+		pv("PolarisIsLoggedIn", true),
+		pv("PolarisThreadsStyleCommentsEnabled", false),
+		pv("PolarisPinnedCommentsEnabled", true),
+	}
+}
+
 func (c *Client) GetCommentReplies(mediaPK, parentID string) *Iterator[*Comment] {
 	return newIterator(func(ctx context.Context, cursor string) (Page[*Comment], error) {
-		q := url.Values{}
-		if cursor != "" {
-			q.Set("max_id", cursor)
-		}
+		vars := mergeVarsList(map[string]any{
+			"after":             nullableString(cursor),
+			"before":            nil,
+			"parent_comment_id": parentID,
+			"first":             12,
+			"last":              nil,
+			"with_story_ring":   false,
+		}, commentVars())
 		var resp struct {
-			ChildComments []json.RawMessage `json:"child_comments"`
-			NextMaxID     string            `json:"next_max_id"`
-			HasMore       bool              `json:"has_more_head_child_comments"`
-			Status        string            `json:"status"`
+			Comment *struct {
+				Children pageConnection "json:\"child_comments_connection\""
+			} "json:\"fetch__XIGComment\""
 		}
-		path := "/api/v1/media/" + mediaPK + "/comments/" + parentID + "/child_comments/"
-		if err := c.doJSON(ctx, "GET", path, q, nil, &resp); err != nil {
+		if err := c.graphQL(ctx, opPostChildComments, vars, &resp, false, routeExplore); err != nil {
 			return Page[*Comment]{}, err
 		}
-		out, err := parseCommentList(resp.ChildComments)
-		if err != nil {
-			return Page[*Comment]{}, err
+		if resp.Comment == nil {
+			return Page[*Comment]{}, nil
 		}
-		return Page[*Comment]{
-			Items:      out,
-			NextCursor: resp.NextMaxID,
-			HasMore:    resp.HasMore,
-		}, nil
+		return connectionCommentPage(resp.Comment.Children)
 	})
 }
 
-// GetLikers fetches the users who liked a post.
-//
-// Endpoint: GET /api/v1/media/<media_pk>/likers/
-//
-// Note: this is a one-shot endpoint — Instagram does not paginate likers.
-// For posts with very many likes, only the first ~1000 are returned.
 func (c *Client) GetLikers(ctx context.Context, mediaPK string) ([]*User, error) {
-	var resp struct {
-		Users  []json.RawMessage `json:"users"`
-		Status string            `json:"status"`
+	if mediaPK == "" {
+		return nil, fmt.Errorf("instagram: GetLikers: mediaPK required")
 	}
-	if err := c.doJSON(ctx, "GET", "/api/v1/media/"+mediaPK+"/likers/", nil, nil, &resp); err != nil {
+	var resp struct {
+		Media *struct {
+			Likers struct {
+				Edges []struct {
+					Node json.RawMessage "json:\"node\""
+				} "json:\"edges\""
+			} "json:\"likers_connection\""
+		} "json:\"fetch__XDTMediaDict\""
+	}
+	if err := c.graphQL(ctx, opPostLikedBy, map[string]any{"media_id": mediaPK, "show_story_rings": false}, &resp, false, routeExplore); err != nil {
 		return nil, err
 	}
-	out := make([]*User, 0, len(resp.Users))
-	for _, raw := range resp.Users {
-		u, err := parseUser(raw)
-		if err != nil {
-			return nil, err
+	out := make([]*User, 0)
+	if resp.Media == nil {
+		return out, nil
+	}
+	for _, e := range resp.Media.Likers.Edges {
+		if u, err := parseUser(e.Node); err == nil {
+			out = append(out, u)
 		}
-		out = append(out, u)
 	}
 	return out, nil
 }
 
-// GetCommentLikers fetches the users who liked a specific comment on a post.
-//
-// Endpoint: GET /api/v1/media/<media_pk>/comment_likers/?comment_id=<id>
 func (c *Client) GetCommentLikers(ctx context.Context, mediaPK, commentID string) ([]*User, error) {
-	if mediaPK == "" || commentID == "" {
-		return nil, fmt.Errorf("instagram: GetCommentLikers: mediaPK and commentID required")
+	if commentID == "" {
+		return nil, fmt.Errorf("instagram: GetCommentLikers: commentID required")
 	}
-	q := url.Values{}
-	q.Set("comment_id", commentID)
 	var resp struct {
-		Users  []json.RawMessage `json:"users"`
-		Status string            `json:"status"`
+		Comment *struct {
+			Likers struct {
+				Edges []struct {
+					Node json.RawMessage "json:\"node\""
+				} "json:\"edges\""
+			} "json:\"likers\""
+		} "json:\"fetch__XIGComment\""
 	}
-	if err := c.doJSON(ctx, "GET", "/api/v1/media/"+mediaPK+"/comment_likers/", q, nil, &resp); err != nil {
+	if err := c.graphQL(ctx, opCommentLikers, map[string]any{"after": nil, "comment_id": commentID, "first": 48}, &resp, false, routeExplore); err != nil {
 		return nil, err
 	}
-	out := make([]*User, 0, len(resp.Users))
-	for _, raw := range resp.Users {
-		u, err := parseUser(raw)
-		if err != nil {
-			return nil, err
+	out := make([]*User, 0)
+	if resp.Comment == nil {
+		return out, nil
+	}
+	for _, e := range resp.Comment.Likers.Edges {
+		if u, err := parseUser(e.Node); err == nil {
+			out = append(out, u)
 		}
-		out = append(out, u)
 	}
 	return out, nil
+}
+
+func (c *Client) PostComment(ctx context.Context, mediaPK, text string) (*Comment, error) {
+	if mediaPK == "" || text == "" {
+		return nil, fmt.Errorf("instagram: PostComment: mediaPK and text required")
+	}
+	if err := c.bootstrapWebSession(ctx); err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Create *struct {
+			Comment json.RawMessage "json:\"comment\""
+		} "json:\"xig_comment_create\""
+	}
+	if err := c.graphQL(ctx, mutPostComment, map[string]any{
+		"data":             map[string]any{"comment_text": text, "media_id": mediaPK},
+		"root_connections": []string{"client:POLARIS_" + mediaPK + ":__PolarisPostComments__comments_connection_connection(input:{\"sort_order\":\"popular\"})"},
+	}, &resp, true, routeExplore); err != nil {
+		return nil, err
+	}
+	if resp.Create == nil || len(resp.Create.Comment) == 0 || string(resp.Create.Comment) == "null" {
+		return nil, fmt.Errorf("%w: comment endpoint returned no comment body", ErrUnexpectedResponse)
+	}
+	return parseComment(resp.Create.Comment)
+}
+
+func (c *Client) LikeComment(ctx context.Context, commentID string) error {
+	return c.commentLikeMutation(ctx, commentID)
+}
+
+func (c *Client) UnlikeComment(ctx context.Context, commentID string) error {
+	return c.commentLikeMutation(ctx, commentID)
+}
+
+func (c *Client) commentLikeMutation(ctx context.Context, commentID string) error {
+	if commentID == "" {
+		return fmt.Errorf("instagram: comment like: commentID required")
+	}
+	mutID, err := c.nextMutationID()
+	if err != nil {
+		return err
+	}
+	return c.graphQL(ctx, mutCommentLike, map[string]any{
+		"input": map[string]any{"actor_id": c.actorID(), "client_mutation_id": strconv.FormatInt(mutID, 10), "comment_id": commentID},
+	}, nil, true, routeExplore)
+}
+
+func (c *Client) DeleteComment(ctx context.Context, mediaPK, commentID string) error {
+	if mediaPK == "" || commentID == "" {
+		return fmt.Errorf("instagram: DeleteComment: mediaPK and commentID required")
+	}
+	mutID, err := c.nextMutationID()
+	if err != nil {
+		return err
+	}
+	return c.graphQL(ctx, mutDeleteComment, map[string]any{
+		"input": map[string]any{"actor_id": c.actorID(), "client_mutation_id": strconv.FormatInt(mutID, 10), "comment_id": commentID, "media_id": mediaPK},
+	}, nil, true, routeExplore)
+}
+
+func (c *Client) LikePost(ctx context.Context, mediaPK string) error {
+	token, err := c.mediaTrackingToken(ctx, mediaPK)
+	if err != nil {
+		return err
+	}
+	return c.mediaWrite(ctx, mutLike, mediaPK, map[string]any{"container_module": "single_post", "tracking_token": token}, map[string]any{"include_hidden_likes_string_variant": true})
+}
+
+func (c *Client) UnlikePost(ctx context.Context, mediaPK string) error {
+	token, err := c.mediaTrackingToken(ctx, mediaPK)
+	if err != nil {
+		return err
+	}
+	return c.mediaWrite(ctx, mutUnlike, mediaPK, map[string]any{"tracking_token": token}, map[string]any{"include_hidden_likes_string_variant": true})
+}
+
+func (c *Client) mediaTrackingToken(ctx context.Context, mediaPK string) (any, error) {
+	code, err := mediaIDToShortcode(mediaPK)
+	if err != nil {
+		return nil, nil
+	}
+	p, err := c.GetPost(ctx, code)
+	if err != nil {
+		return nil, nil
+	}
+	if p.OrganicTrackingToken == "" {
+		return nil, nil
+	}
+	return p.OrganicTrackingToken, nil
+}
+
+func (c *Client) SavePost(ctx context.Context, mediaPK string) error {
+	return c.mediaWrite(ctx, mutSave, mediaPK, map[string]any{
+		"container_module":   "single_post",
+		"inventory_source":   nil,
+		"logging_info_token": nil,
+		"nav_chain":          "PolarisDesktopPostRoot:postPage:1:via_cold_start",
+	})
+}
+
+func (c *Client) UnsavePost(ctx context.Context, mediaPK string) error {
+	return c.mediaWrite(ctx, mutUnsave, mediaPK, nil)
+}
+
+func (c *Client) mediaWrite(ctx context.Context, op graphqlOperation, mediaPK string, extra map[string]any, extraVars ...map[string]any) error {
+	if mediaPK == "" {
+		return fmt.Errorf("instagram: %s: mediaPK required", op.FriendlyName)
+	}
+	mutID, err := c.nextMutationID()
+	if err != nil {
+		return err
+	}
+	input := map[string]any{"actor_id": c.actorID(), "client_mutation_id": strconv.FormatInt(mutID, 10), "media_id": mediaPK}
+	for k, v := range extra {
+		input[k] = v
+	}
+	vars := map[string]any{"input": input}
+	for _, m := range extraVars {
+		for k, v := range m {
+			vars[k] = v
+		}
+	}
+	return c.graphQL(ctx, op, vars, nil, true, routeExplore)
+}
+
+func (c *Client) nextMutationID() (int64, error) {
+	if err := c.bootstrapWebSession(context.Background()); err != nil {
+		return 0, err
+	}
+	c.webMu.Lock()
+	w := c.web
+	c.webMu.Unlock()
+	if w == nil {
+		return 0, fmt.Errorf("%w: web session unavailable", ErrUnexpectedResponse)
+	}
+	_, mutID := w.nextRequest(true)
+	return mutID, nil
+}
+
+func (c *Client) actorID() string {
+	c.webMu.Lock()
+	w := c.web
+	c.webMu.Unlock()
+	if w == nil {
+		return ""
+	}
+	return w.actorID
+}
+
+func connectionCommentPage(conn pageConnection) (Page[*Comment], error) {
+	out := make([]*Comment, 0, len(conn.Edges))
+	for _, e := range conn.Edges {
+		var edge struct {
+			Node json.RawMessage "json:\"node\""
+		}
+		if err := json.Unmarshal(e, &edge); err != nil || len(edge.Node) == 0 || string(edge.Node) == "null" {
+			continue
+		}
+		cm, err := parseComment(edge.Node)
+		if err != nil {
+			continue
+		}
+		out = append(out, cm)
+	}
+	page := Page[*Comment]{Items: out}
+	page.NextCursor, page.HasMore = conn.cursor()
+	return page, nil
 }
 
 func parseCommentList(raws []json.RawMessage) ([]*Comment, error) {
@@ -144,22 +303,23 @@ func parseCommentList(raws []json.RawMessage) ([]*Comment, error) {
 
 func parseComment(raw json.RawMessage) (*Comment, error) {
 	var aux struct {
-		PK              any               `json:"pk"`
-		UserID          any               `json:"user_id"`
-		User            json.RawMessage   `json:"user"`
-		Text            string            `json:"text"`
-		CreatedAt       int64             `json:"created_at"`
-		LikeCount       any               `json:"comment_like_count"`
-		HasLiked        bool              `json:"has_liked_comment"`
-		ChildCount      any               `json:"child_comment_count"`
-		ParentCommentID any               `json:"parent_comment_id"`
-		ChildComments   []json.RawMessage `json:"preview_child_comments"`
+		PK              any               "json:\"pk\""
+		ID              any               "json:\"id\""
+		UserID          any               "json:\"user_id\""
+		User            json.RawMessage   "json:\"user\""
+		Text            string            "json:\"text\""
+		CreatedAt       int64             "json:\"created_at\""
+		LikeCount       any               "json:\"comment_like_count\""
+		HasLiked        bool              "json:\"has_liked_comment\""
+		ChildCount      any               "json:\"child_comment_count\""
+		ParentCommentID any               "json:\"parent_comment_id\""
+		ChildComments   []json.RawMessage "json:\"preview_child_comments\""
 	}
 	if err := json.Unmarshal(raw, &aux); err != nil {
 		return nil, fmt.Errorf("%w: parse comment: %v", ErrUnexpectedResponse, err)
 	}
 	c := &Comment{
-		ID:                stringifyID(aux.PK),
+		ID:                stringifyID(aux.PK, aux.ID),
 		UserID:            stringifyID(aux.UserID),
 		Text:              aux.Text,
 		CreatedAt:         aux.CreatedAt,
@@ -169,18 +329,12 @@ func parseComment(raw json.RawMessage) (*Comment, error) {
 		ParentCommentID:   stringifyID(aux.ParentCommentID),
 		Raw:               raw,
 	}
-	if c.ID == "" {
-		var aux2 struct {
-			PK string `json:"pk"`
-		}
-		_ = json.Unmarshal(raw, &aux2)
-		if aux2.PK != "" {
-			c.ID = aux2.PK
-		}
-	}
 	if len(aux.User) > 0 && string(aux.User) != "null" {
 		if u, err := parseUser(aux.User); err == nil {
 			c.User = u
+			if c.UserID == "" {
+				c.UserID = u.ID
+			}
 		}
 	}
 	for _, child := range aux.ChildComments {
@@ -190,98 +344,4 @@ func parseComment(raw json.RawMessage) (*Comment, error) {
 		}
 	}
 	return c, nil
-}
-
-// PostComment leaves a top-level comment on a post.
-//
-// Endpoint: POST /api/v1/media/<media_pk>/comment/
-//
-// Subject to write rate-limiting; Instagram is aggressive about silent
-// soft-blocks here. See ErrWriteSoftBlock.
-func (c *Client) PostComment(ctx context.Context, mediaPK, text string) (*Comment, error) {
-	if mediaPK == "" || text == "" {
-		return nil, fmt.Errorf("instagram: PostComment: mediaPK and text required")
-	}
-	form := url.Values{}
-	form.Set("comment_text", text)
-	form.Set("idempotence_token", strconv.FormatInt(int64(len(text))*7919, 10))
-	form.Set("nav_chain", "Profile:profile:1:profile_action_bar")
-	form.Set("delivery_class", "organic")
-	form.Set("device_id", "android-"+c.cookies.DSUserID)
-
-	var resp struct {
-		Comment json.RawMessage `json:"comment"`
-		Status  string          `json:"status"`
-	}
-	if err := c.doJSON(ctx, "POST", "/api/v1/media/"+mediaPK+"/comment/", nil, &requestOptions{
-		IsWrite:  true,
-		FormBody: form,
-	}, &resp); err != nil {
-		return nil, err
-	}
-	if len(resp.Comment) == 0 {
-		return nil, fmt.Errorf("%w: comment endpoint returned no comment body", ErrUnexpectedResponse)
-	}
-	return parseComment(resp.Comment)
-}
-
-// LikeComment likes a comment.
-//
-// Endpoint: POST /api/v1/media/<comment_id>/comment_like/
-func (c *Client) LikeComment(ctx context.Context, commentID string) error {
-	return c.doJSON(ctx, "POST", "/api/v1/media/"+commentID+"/comment_like/", nil, &requestOptions{IsWrite: true}, nil)
-}
-
-// UnlikeComment removes a like from a comment.
-//
-// Endpoint: POST /api/v1/media/<comment_id>/comment_unlike/
-func (c *Client) UnlikeComment(ctx context.Context, commentID string) error {
-	return c.doJSON(ctx, "POST", "/api/v1/media/"+commentID+"/comment_unlike/", nil, &requestOptions{IsWrite: true}, nil)
-}
-
-// DeleteComment deletes a comment authored by the viewer (or on the viewer's post).
-//
-// Endpoint: POST /api/v1/media/<media_pk>/comment/<comment_id>/delete/
-func (c *Client) DeleteComment(ctx context.Context, mediaPK, commentID string) error {
-	return c.doJSON(ctx, "POST", "/api/v1/media/"+mediaPK+"/comment/"+commentID+"/delete/", nil, &requestOptions{IsWrite: true}, nil)
-}
-
-// LikePost likes a post.
-//
-// Endpoint: POST /api/v1/media/<media_pk>/like/
-func (c *Client) LikePost(ctx context.Context, mediaPK string) error {
-	form := url.Values{}
-	form.Set("media_id", mediaPK)
-	form.Set("nav_chain", "Profile:profile:1:profile_action_bar,Feed:feed_timeline:1:swipe")
-	form.Set("delivery_class", "organic")
-	return c.doJSON(ctx, "POST", "/api/v1/media/"+mediaPK+"/like/", nil, &requestOptions{
-		IsWrite:  true,
-		FormBody: form,
-	}, nil)
-}
-
-// UnlikePost removes a like from a post.
-//
-// Endpoint: POST /api/v1/media/<media_pk>/unlike/
-func (c *Client) UnlikePost(ctx context.Context, mediaPK string) error {
-	form := url.Values{}
-	form.Set("media_id", mediaPK)
-	return c.doJSON(ctx, "POST", "/api/v1/media/"+mediaPK+"/unlike/", nil, &requestOptions{
-		IsWrite:  true,
-		FormBody: form,
-	}, nil)
-}
-
-// SavePost saves a post to the user's collection.
-//
-// Endpoint: POST /api/v1/media/<media_pk>/save/
-func (c *Client) SavePost(ctx context.Context, mediaPK string) error {
-	return c.doJSON(ctx, "POST", "/api/v1/media/"+mediaPK+"/save/", nil, &requestOptions{IsWrite: true}, nil)
-}
-
-// UnsavePost removes a post from the user's saved collection.
-//
-// Endpoint: POST /api/v1/media/<media_pk>/unsave/
-func (c *Client) UnsavePost(ctx context.Context, mediaPK string) error {
-	return c.doJSON(ctx, "POST", "/api/v1/media/"+mediaPK+"/unsave/", nil, &requestOptions{IsWrite: true}, nil)
 }

@@ -1,0 +1,114 @@
+{
+ "data": {
+  "fetch__XDTUserDict": {
+   "clips_connection": {
+    "edges": [
+     {
+      "cursor": "CURSOR",
+      "node": {
+       "media": {
+        "pk": "MEDIA_PK",
+        "id": "MEDIA_PK_USER_PK",
+        "code": "Dhly1ZsiSnQ",
+        "__typename": null,
+        "media_type": 2,
+        "product_type": "clips",
+        "like_count": 1308,
+        "comment_count": 12,
+        "view_count": null,
+        "play_count": 104896,
+        "original_width": 1080,
+        "original_height": 1920,
+        "comments_disabled": null,
+        "caption": null,
+        "user": {
+         "pk": "USER_PK",
+         "id": "USER_PK",
+         "username": "username",
+         "full_name": "Full Name",
+         "is_private": false,
+         "is_verified": false,
+         "profile_pic_url": "https://example.invalid/pic.jpg",
+         "is_unpublished": false,
+         "friendship_status": {
+          "following": true,
+          "is_feed_favorite": false
+         }
+        },
+        "image_versions2": {
+         "candidates": [
+          {
+           "url": "https://example.invalid/img.jpg",
+           "width": 1080,
+           "height": 1920
+          }
+         ]
+        },
+        "video_versions": [],
+        "video_dash_manifest": null,
+        "is_dash_eligible": false,
+        "number_of_qualities": 1,
+        "accessibility_caption": "Redacted"
+       }
+      }
+     },
+     {
+      "cursor": "CURSOR",
+      "node": {
+       "media": {
+        "pk": "MEDIA_PK",
+        "id": "MEDIA_PK_USER_PK",
+        "code": "Dhl4yG2gL2Y",
+        "__typename": null,
+        "media_type": 2,
+        "product_type": "clips",
+        "like_count": 1593,
+        "comment_count": 16,
+        "view_count": null,
+        "play_count": 431229,
+        "original_width": 1080,
+        "original_height": 1920,
+        "comments_disabled": null,
+        "caption": null,
+        "user": {
+         "pk": "USER_PK",
+         "id": "USER_PK",
+         "username": "username",
+         "full_name": "Full Name",
+         "is_private": false,
+         "is_verified": false,
+         "profile_pic_url": "https://example.invalid/pic.jpg",
+         "is_unpublished": false,
+         "friendship_status": {
+          "following": true,
+          "is_feed_favorite": false
+         }
+        },
+        "image_versions2": {
+         "candidates": [
+          {
+           "url": "https://example.invalid/img.jpg",
+           "width": 1080,
+           "height": 1920
+          }
+         ]
+        },
+        "video_versions": [],
+        "video_dash_manifest": null,
+        "is_dash_eligible": false,
+        "number_of_qualities": 1,
+        "accessibility_caption": "Redacted"
+       }
+      }
+     }
+    ],
+    "page_info": {
+     "end_cursor": "NEXT_CURSOR",
+     "has_next_page": true,
+     "has_previous_page": false,
+     "start_cursor": null
+    }
+   }
+  }
+ }
+}

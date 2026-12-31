@@ -1,5 +1,3 @@
-// Command instagram-direct-inventory validates and redacts a burner-account
-// HAR containing the four Instagram Direct contracts used by the SDK.
 package main
 
 import (

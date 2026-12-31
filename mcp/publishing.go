@@ -19,8 +19,6 @@ const (
 	maxMCPTimeout    = 2 * time.Minute
 )
 
-// PublishPhotoInput is the explicitly confirmed input for
-// instagram_publish_photo. MediaBase64 is bounded before decoding.
 type PublishPhotoInput struct {
 	ConfirmMutation bool   `json:"confirm_mutation" jsonschema:"description=must be true to confirm publishing content to Instagram,required"`
 	MediaBase64     string `json:"media_base64" jsonschema:"description=base64-encoded JPEG bytes,required"`
@@ -33,8 +31,6 @@ type PublishPhotoInput struct {
 	IdempotencyKey  string `json:"idempotency_key" jsonschema:"description=stable caller key used to derive deterministic upload IDs,minLength=1,maxLength=128,required"`
 }
 
-// PublishReelInput is the explicitly confirmed input for
-// instagram_publish_reel.
 type PublishReelInput struct {
 	ConfirmMutation bool   `json:"confirm_mutation" jsonschema:"description=must be true to confirm publishing content to Instagram,required"`
 	MediaBase64     string `json:"media_base64" jsonschema:"description=base64-encoded MP4 bytes,required"`
@@ -53,8 +49,6 @@ type PublishReelInput struct {
 	IdempotencyKey  string `json:"idempotency_key" jsonschema:"description=stable caller key used to derive deterministic upload IDs,minLength=1,maxLength=128,required"`
 }
 
-// PublishStoryInput is the explicitly confirmed input for one video Story.
-// Photo Story publication remains unavailable until separately captured.
 type PublishStoryInput struct {
 	ConfirmMutation bool   `json:"confirm_mutation" jsonschema:"description=must be true to confirm publishing content to Instagram,required"`
 	MediaBase64     string `json:"media_base64" jsonschema:"description=base64-encoded MP4 bytes,required"`

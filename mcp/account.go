@@ -8,7 +8,6 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// GetCurrentAccountInput is the typed input for instagram_get_current_account.
 type GetCurrentAccountInput struct{}
 
 func getCurrentAccount(ctx context.Context, c *instagram.Client, _ GetCurrentAccountInput) (any, error) {
@@ -16,7 +15,6 @@ func getCurrentAccount(ctx context.Context, c *instagram.Client, _ GetCurrentAcc
 	return result, accountToolError(c, err)
 }
 
-// GetAccountSettingsInput is the typed input for instagram_get_account_settings.
 type GetAccountSettingsInput struct{}
 
 func getAccountSettings(ctx context.Context, c *instagram.Client, _ GetAccountSettingsInput) (any, error) {
@@ -24,7 +22,6 @@ func getAccountSettings(ctx context.Context, c *instagram.Client, _ GetAccountSe
 	return result, accountToolError(c, err)
 }
 
-// GetProfessionalAccountStateInput is the typed input for instagram_get_professional_account_state.
 type GetProfessionalAccountStateInput struct{}
 
 func getProfessionalAccountState(ctx context.Context, c *instagram.Client, _ GetProfessionalAccountStateInput) (any, error) {
@@ -32,22 +29,17 @@ func getProfessionalAccountState(ctx context.Context, c *instagram.Client, _ Get
 	return result, accountToolError(c, err)
 }
 
-// mcpProfileFields uses pointers so omitted JSON members stay distinguishable
-// from explicit empty/zero values during mutation confirmation.
 type mcpProfileFields struct {
 	FullName    *string `json:"full_name" jsonschema:"description=exact full name before or after the write,required"`
 	Biography   *string `json:"biography" jsonschema:"description=exact biography before or after the write,required"`
 	ExternalURL *string `json:"external_url" jsonschema:"description=exact external URL before or after the write,required"`
 }
 
-// mcpProfessionalSettings uses pointers so omitted nested members cannot
-// silently become false/empty and mutate unconfirmed fields.
 type mcpProfessionalSettings struct {
 	CategoryID      *string `json:"category_id" jsonschema:"description=exact category id before or after the write,required"`
 	DisplayCategory *bool   `json:"display_category" jsonschema:"description=exact category visibility before or after the write,required"`
 }
 
-// UpdateProfileFieldsInput has no contact, credential, or security fields.
 type UpdateProfileFieldsInput struct {
 	ExpectedAccountID string            `json:"expected_account_id" jsonschema:"description=numeric ID of the authenticated account expected to change,required"`
 	Before            *mcpProfileFields `json:"before" jsonschema:"description=complete profile state expected before the write,required"`
@@ -70,7 +62,6 @@ func updateProfileFields(ctx context.Context, c *instagram.Client, in UpdateProf
 	return result, accountToolError(c, err)
 }
 
-// SetPrivacyInput guards one explicit public/private transition.
 type SetPrivacyInput struct {
 	ExpectedAccountID string `json:"expected_account_id" jsonschema:"description=numeric ID of the authenticated account expected to change,required"`
 	Before            *bool  `json:"before" jsonschema:"description=privacy state expected before the write,required"`
@@ -88,8 +79,6 @@ func setPrivacy(ctx context.Context, c *instagram.Client, in SetPrivacyInput) (a
 	return result, accountToolError(c, err)
 }
 
-// UpdateProfessionalSettingsInput permits display settings only; it cannot
-// convert an account or alter public contact, ownership, or security data.
 type UpdateProfessionalSettingsInput struct {
 	ExpectedAccountID string                   `json:"expected_account_id" jsonschema:"description=numeric ID of the authenticated account expected to change,required"`
 	Before            *mcpProfessionalSettings `json:"before" jsonschema:"description=complete professional display state expected before the write,required"`

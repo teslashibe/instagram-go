@@ -10,9 +10,6 @@ import (
 	"time"
 )
 
-// AdMutationConfirmationPhrase must be repeated exactly in every ad mutation
-// confirmation in addition to the account, budget kind and owner, currency,
-// and dates.
 const AdMutationConfirmationPhrase = "CONFIRM META AD SPEND"
 
 type AdBudgetKind string
@@ -95,8 +92,6 @@ type mutationTarget struct {
 	EndDate         string
 }
 
-// UpdateAdStatus is intentionally not exposed by the initial MCP provider.
-// It demonstrates and enforces the mandatory mutation boundary for SDK users.
 func (c *Client) UpdateAdStatus(ctx context.Context, request UpdateAdStatusRequest) (*MutationResult, error) {
 	if err := c.validateMutationConfirmation(ctx, request); err != nil {
 		return nil, err

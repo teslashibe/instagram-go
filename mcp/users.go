@@ -7,14 +7,12 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// MeInput is the typed input for instagram_me.
 type MeInput struct{}
 
 func me(ctx context.Context, c *instagram.Client, _ MeInput) (any, error) {
 	return c.Me(ctx)
 }
 
-// GetProfileInput is the typed input for instagram_get_profile.
 type GetProfileInput struct {
 	Username string `json:"username" jsonschema:"description=Instagram username (without the @),required"`
 }
@@ -23,7 +21,6 @@ func getProfile(ctx context.Context, c *instagram.Client, in GetProfileInput) (a
 	return c.GetProfile(ctx, in.Username)
 }
 
-// GetProfileByIDInput is the typed input for instagram_get_profile_by_id.
 type GetProfileByIDInput struct {
 	UserID string `json:"user_id" jsonschema:"description=numeric Instagram user ID,required"`
 }
@@ -32,7 +29,6 @@ func getProfileByID(ctx context.Context, c *instagram.Client, in GetProfileByIDI
 	return c.GetProfileByID(ctx, in.UserID)
 }
 
-// SearchUsersInput is the typed input for instagram_search_users.
 type SearchUsersInput struct {
 	Query string `json:"query" jsonschema:"description=free-text query (username or full-name fragment),required"`
 	Count int    `json:"count,omitempty" jsonschema:"description=results to request from Instagram (server clamps to 50),minimum=1,maximum=50,default=12"`
@@ -46,7 +42,6 @@ func searchUsers(ctx context.Context, c *instagram.Client, in SearchUsersInput) 
 	return mcptool.PageOf(res, "", effectiveLimit(in.Count)), nil
 }
 
-// GetSuggestedUsersInput is the typed input for instagram_get_suggested_users.
 type GetSuggestedUsersInput struct {
 	TargetID string `json:"target_id" jsonschema:"description=seed user ID; pass own user ID for personal suggestions or any user ID to get accounts related to that user,required"`
 }

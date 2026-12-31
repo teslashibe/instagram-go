@@ -36,8 +36,6 @@ const (
 	AccountMetricFollowsAndUnfollows AccountMetric = "follows_and_unfollows"
 )
 
-// InsightMetricType selects the Graph response shape for account insights.
-// A single request cannot mix time-series and total-value metrics.
 type InsightMetricType string
 
 const (
@@ -57,9 +55,6 @@ const (
 	MediaMetricTotalInteractions MediaMetric = "total_interactions"
 )
 
-// MediaType identifies the Instagram media surface whose insight metrics are
-// being requested. Graph exposes different metrics for feed media, reels, and
-// stories, so callers must provide this context for pre-request validation.
 type MediaType string
 
 const (

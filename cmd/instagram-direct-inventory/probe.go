@@ -299,10 +299,6 @@ func mergeDirectReadSurfaces(initial, continuation directSurface) directSurface 
 	return initial
 }
 
-// validateDirectInboxContract requires the captured inbox response to prove
-// the exact collection and continuation shape used by GetDirectInbox. Thread
-// ownership must be derived only from inbox.threads[].thread_id; a thread_id in
-// an unrelated nested object is not evidence that the viewer owns that thread.
 func validateDirectInboxContract(body any) ([]string, error) {
 	inbox, ok := nestedObject(body, "inbox")
 	if !ok {
@@ -331,9 +327,6 @@ func validateDirectInboxContract(body any) ([]string, error) {
 	return uniqueSorted(threadIDs), nil
 }
 
-// validateDirectThreadContract requires both the selected thread identity and
-// the item/pagination structures consumed by GetDirectThread. This prevents a
-// generic status=ok envelope from being certified as a thread-read contract.
 func validateDirectThreadContract(body any, pathThreadID string) error {
 	if validateNumeric("thread retrieval path ID", pathThreadID) != nil {
 		return errors.New("thread retrieval path contained no numeric thread ID")
@@ -514,9 +507,6 @@ func collectFieldPaths(node any, path string, out []string) []string {
 	return uniqueSorted(out)
 }
 
-// redactDirectResponseKey prevents dynamic maps keyed by participant, thread,
-// or item IDs from copying those private identifiers into the generated shape
-// report. Static Direct response field names are retained.
 func redactDirectResponseKey(key string) string {
 	if validateNumeric("response object key", key) == nil {
 		return "{numeric_key}"

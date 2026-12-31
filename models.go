@@ -2,12 +2,6 @@ package instagram
 
 import "encoding/json"
 
-// User represents an Instagram user/profile. Fields are populated based on
-// which endpoint returned the data; not all fields are present everywhere.
-//
-// IDs are strings because Instagram returns 64-bit numeric IDs that exceed
-// JS Number safe range and are sometimes serialised as strings, sometimes as
-// numbers. The client normalises to strings.
 type User struct {
 	ID                  string   `json:"pk_id,omitempty"`
 	Username            string   `json:"username,omitempty"`
@@ -47,12 +41,9 @@ type User struct {
 
 	FriendshipStatus *FriendshipStatus `json:"friendship_status,omitempty"`
 
-	// Raw is the complete user payload from the source endpoint.
-	// It lets callers access fields that aren't yet typed.
 	Raw json.RawMessage `json:"-"`
 }
 
-// FriendshipStatus describes the relationship between the viewer and a user.
 type FriendshipStatus struct {
 	Following       bool `json:"following"`
 	FollowedBy      bool `json:"followed_by"`
@@ -66,7 +57,6 @@ type FriendshipStatus struct {
 	IsFeedFavorite  bool `json:"is_feed_favorite"`
 }
 
-// MediaType is the Instagram media_type enum.
 type MediaType int
 
 const (
@@ -76,7 +66,6 @@ const (
 	MediaTypeCarousel MediaType = 8
 )
 
-// Post is a media item — photo, video, reel, carousel, or IGTV.
 type Post struct {
 	ID            string    `json:"id,omitempty"`
 	PK            string    `json:"pk,omitempty"`
@@ -99,9 +88,10 @@ type Post struct {
 	OriginalHeight int     `json:"original_height,omitempty"`
 	VideoDurationS float64 `json:"video_duration,omitempty"`
 
-	HasLiked      bool `json:"has_liked,omitempty"`
-	IsPinned      bool `json:"is_pinned,omitempty"`
-	IsPaidPartner bool `json:"is_paid_partnership,omitempty"`
+	HasLiked             bool   `json:"has_liked,omitempty"`
+	OrganicTrackingToken string `json:"organic_tracking_token,omitempty"`
+	IsPinned             bool   `json:"is_pinned,omitempty"`
+	IsPaidPartner        bool   `json:"is_paid_partnership,omitempty"`
 
 	ImageVersions []ImageVersion `json:"image_versions,omitempty"`
 	VideoVersions []VideoVersion `json:"video_versions,omitempty"`
@@ -114,23 +104,17 @@ type Post struct {
 
 	ClipsMetadata *ClipsMetadata `json:"clips_metadata,omitempty"`
 
-	// PermalinkURL is constructed from the shortcode as
-	// https://www.instagram.com/p/<code>/ for posts and /reel/<code>/ for
-	// product_type==clips.
 	PermalinkURL string `json:"-"`
 
-	// Raw is the complete media payload from the source endpoint.
 	Raw json.RawMessage `json:"-"`
 }
 
-// ImageVersion describes one resolution of a post's image.
 type ImageVersion struct {
 	URL    string `json:"url"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 }
 
-// VideoVersion describes one resolution of a post's video.
 type VideoVersion struct {
 	URL    string `json:"url"`
 	Width  int    `json:"width"`
@@ -138,8 +122,6 @@ type VideoVersion struct {
 	Type   int    `json:"type,omitempty"`
 }
 
-// ClipsMetadata is the reels-specific metadata attached to a Post when
-// product_type == "clips".
 type ClipsMetadata struct {
 	OriginalSoundInfo  *AudioInfo `json:"original_sound_info,omitempty"`
 	MusicInfo          *AudioInfo `json:"music_info,omitempty"`
@@ -147,7 +129,6 @@ type ClipsMetadata struct {
 	OriginalAudioTitle string     `json:"original_audio_title,omitempty"`
 }
 
-// AudioInfo describes the audio track used in a reel.
 type AudioInfo struct {
 	AudioAssetID   string `json:"audio_asset_id,omitempty"`
 	OriginalAudio  bool   `json:"original_audio,omitempty"`
@@ -159,7 +140,6 @@ type AudioInfo struct {
 	IPADURL        string `json:"dash_manifest,omitempty"`
 }
 
-// Comment is a top-level or threaded comment on a post.
 type Comment struct {
 	ID                string `json:"pk,omitempty"`
 	UserID            string `json:"user_id,omitempty"`
@@ -176,7 +156,6 @@ type Comment struct {
 	Raw json.RawMessage `json:"-"`
 }
 
-// Hashtag describes a hashtag with profile metadata.
 type Hashtag struct {
 	ID             string `json:"id,omitempty"`
 	Name           string `json:"name"`
@@ -188,7 +167,6 @@ type Hashtag struct {
 	Raw json.RawMessage `json:"-"`
 }
 
-// Location is a geo-tag attached to a post.
 type Location struct {
 	ID               string  `json:"pk,omitempty"`
 	ShortName        string  `json:"short_name,omitempty"`
@@ -204,7 +182,17 @@ type Location struct {
 	Raw json.RawMessage `json:"-"`
 }
 
-// Story is one item from a user's story tray.
+type StoryReel struct {
+	ID              string   `json:"id,omitempty"`
+	User            *User    `json:"user,omitempty"`
+	Title           string   `json:"title,omitempty"`
+	Items           []*Story `json:"items,omitempty"`
+	HasMore         bool     `json:"-"`
+	LatestReelMedia int64    `json:"-"`
+
+	Raw json.RawMessage `json:"-"`
+}
+
 type Story struct {
 	ID            string         `json:"pk,omitempty"`
 	MediaType     MediaType      `json:"media_type"`
@@ -218,9 +206,6 @@ type Story struct {
 	Raw json.RawMessage `json:"-"`
 }
 
-// DirectThread is a conversation returned by the authenticated viewer's
-// Instagram Direct inbox. Direct payloads are private; Raw must never be
-// logged or persisted without explicit redaction.
 type DirectThread struct {
 	ID             string        `json:"thread_id"`
 	Title          string        `json:"thread_title,omitempty"`
@@ -235,9 +220,6 @@ type DirectThread struct {
 	Raw json.RawMessage `json:"-"`
 }
 
-// DirectItem is one item in an Instagram Direct thread. Text is populated
-// only for captured text items; attachments, reactions, vanish mode, and
-// administrative events are intentionally left unsupported.
 type DirectItem struct {
 	ID             string `json:"item_id"`
 	ThreadID       string `json:"thread_id,omitempty"`
@@ -251,11 +233,6 @@ type DirectItem struct {
 	Raw json.RawMessage `json:"-"`
 }
 
-// DirectTextRequest identifies the sole recipient and text for a Direct
-// message. ThreadID, ClientContext, and the authenticated RetryToken may be
-// supplied together to safely retry an uncertain broadcast without repeating
-// thread creation. For a new send, leave all three empty and the SDK generates
-// a cryptographically random context.
 type DirectTextRequest struct {
 	RecipientID   string `json:"recipient_id"`
 	Text          string `json:"text"`
@@ -264,7 +241,6 @@ type DirectTextRequest struct {
 	RetryToken    string `json:"retry_token,omitempty"`
 }
 
-// DirectSendResult identifies the created/resolved thread and broadcast item.
 type DirectSendResult struct {
 	RecipientID   string `json:"recipient_id"`
 	ThreadID      string `json:"thread_id"`
@@ -273,49 +249,23 @@ type DirectSendResult struct {
 	Status        string `json:"status,omitempty"`
 }
 
-// SearchResult bundles users, hashtags, and places returned by /web/search/topsearch/.
-type SearchResult struct {
-	Users    []*User    `json:"users,omitempty"`
-	Hashtags []*Hashtag `json:"hashtags,omitempty"`
-	Places   []*Place   `json:"places,omitempty"`
-}
-
-// Place is a search result wrapping a Location with extra subtitle text.
-type Place struct {
-	Title    string    `json:"title,omitempty"`
-	Subtitle string    `json:"subtitle,omitempty"`
-	Location *Location `json:"location,omitempty"`
-}
-
-// Page is one page of a paginated response. NextCursor is empty when there
-// are no more results. Iterator-backed methods expose it through Cursor; pass
-// it to WithCursor on a fresh iterator to fetch the following page.
 type Page[T any] struct {
 	Items      []T
 	NextCursor string
 	HasMore    bool
 }
 
-// PageOptions configures a paginated request.
 type PageOptions struct {
-	// Cursor is the next_max_id (or equivalent) returned from a previous page.
-	// Leave empty to fetch the first page.
 	Cursor string
-	// Limit caps the number of items per request. Instagram clamps this server-side
-	// (typically 12-50 depending on the endpoint); 0 uses the endpoint default.
-	Limit int
+	Limit  int
 }
 
-// ProfileFields is the complete allowlist for profile administration. It
-// intentionally excludes username, email, phone, and every security field.
 type ProfileFields struct {
 	FullName    string `json:"full_name" jsonschema:"required"`
 	Biography   string `json:"biography" jsonschema:"required"`
 	ExternalURL string `json:"external_url" jsonschema:"required"`
 }
 
-// CurrentAccount is the safe identity/profile projection of the authenticated
-// account response. Contact and security data are never retained.
 type CurrentAccount struct {
 	AccountID      string        `json:"account_id"`
 	Username       string        `json:"username"`
@@ -325,22 +275,17 @@ type CurrentAccount struct {
 	AccountType    int           `json:"account_type"`
 }
 
-// AccountSettings contains the reversible settings approved for mutation.
 type AccountSettings struct {
 	AccountID string        `json:"account_id"`
 	Profile   ProfileFields `json:"profile"`
 	IsPrivate bool          `json:"is_private"`
 }
 
-// ProfessionalSettings is the narrow professional-display allowlist. It does
-// not permit account conversion, contact changes, ownership, or security work.
 type ProfessionalSettings struct {
 	CategoryID      string `json:"category_id" jsonschema:"required"`
 	DisplayCategory bool   `json:"display_category" jsonschema:"required"`
 }
 
-// ProfessionalAccountState describes professional status and its reversible
-// display settings. IsProfessional and AccountType are read-only.
 type ProfessionalAccountState struct {
 	AccountID      string               `json:"account_id"`
 	IsProfessional bool                 `json:"is_professional"`
@@ -350,8 +295,6 @@ type ProfessionalAccountState struct {
 	Settings       ProfessionalSettings `json:"settings"`
 }
 
-// UpdateProfileFieldsParams requires a complete before/after pair and an
-// explicit confirmation. ExpectedAccountID binds the operation to one account.
 type UpdateProfileFieldsParams struct {
 	ExpectedAccountID string         `json:"expected_account_id" jsonschema:"required"`
 	Before            *ProfileFields `json:"before" jsonschema:"required"`
@@ -359,7 +302,6 @@ type UpdateProfileFieldsParams struct {
 	Confirm           bool           `json:"confirm" jsonschema:"required"`
 }
 
-// SetPrivacyParams guards one public/private transition.
 type SetPrivacyParams struct {
 	ExpectedAccountID string `json:"expected_account_id" jsonschema:"required"`
 	Before            *bool  `json:"before" jsonschema:"required"`
@@ -367,7 +309,6 @@ type SetPrivacyParams struct {
 	Confirm           bool   `json:"confirm" jsonschema:"required"`
 }
 
-// UpdateProfessionalSettingsParams guards reversible display-only settings.
 type UpdateProfessionalSettingsParams struct {
 	ExpectedAccountID string                `json:"expected_account_id" jsonschema:"required"`
 	Before            *ProfessionalSettings `json:"before" jsonschema:"required"`
@@ -375,7 +316,6 @@ type UpdateProfessionalSettingsParams struct {
 	Confirm           bool                  `json:"confirm" jsonschema:"required"`
 }
 
-// AccountMutationResult records the verified state transition.
 type AccountMutationResult[T any] struct {
 	AccountID string `json:"account_id"`
 	Before    T      `json:"before"`

@@ -1,6 +1,3 @@
-// Package meta implements the official Meta Graph and Marketing APIs for
-// Instagram professional accounts. It is deliberately independent from the
-// cookie-authenticated private API in the repository root.
 package meta
 
 import (
@@ -21,8 +18,6 @@ var (
 	ErrConfirmationRequired    = errors.New("meta: explicit ad mutation confirmation required")
 )
 
-// GraphError is the structured error envelope returned by Meta Graph APIs.
-// Access tokens and request URLs are intentionally omitted.
 type GraphError struct {
 	StatusCode       int    `json:"status_code"`
 	Message          string `json:"message"`
@@ -39,7 +34,6 @@ func (e *GraphError) Error() string {
 	return fmt.Sprintf("meta: Graph API error %d/%d (HTTP %d): %s", e.Code, e.ErrorSubcode, e.StatusCode, e.Message)
 }
 
-// ScopeError reports a missing OAuth permission without revealing a token.
 type ScopeError struct {
 	Required []Scope `json:"required"`
 	Granted  []Scope `json:"granted,omitempty"`
@@ -51,7 +45,6 @@ func (e *ScopeError) Error() string {
 
 func (e *ScopeError) Unwrap() error { return ErrPermission }
 
-// TokenError gives callers a stable reason for reconnecting an OAuth account.
 type TokenError struct {
 	Kind    string `json:"kind"`
 	Message string `json:"message"`

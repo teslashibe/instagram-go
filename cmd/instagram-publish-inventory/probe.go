@@ -625,12 +625,6 @@ func publishingStage(path string) string {
 	}
 }
 
-// isPotentialPublishingRequest identifies requests that could be part of the
-// captured mutation protocol but are not understood by publishingStage. A HAR
-// may contain unrelated reads and telemetry, so those remain ignorable. Upload,
-// processing, and configure paths are always relevant; unknown mutations under
-// media/clip/story surfaces are also relevant because silently dropping one
-// could make an incomplete protocol look complete.
 func isPotentialPublishingRequest(method string, u *url.URL) bool {
 	if u == nil {
 		return false

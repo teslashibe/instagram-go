@@ -1,0 +1,54 @@
+{
+ "data": {
+  "fetch__XDTMediaDict": {
+   "likers_connection": {
+    "edges": [
+     {
+      "node": {
+       "pk": "USER_PK",
+       "id": "USER_PK",
+       "username": "username",
+       "full_name": "Full Name",
+       "is_private": false,
+       "is_verified": false,
+       "profile_pic_url": "https://example.invalid/pic.jpg",
+       "is_unpublished": false,
+       "friendship_status": {
+        "blocking": false,
+        "is_feed_favorite": false,
+        "following": true,
+        "outgoing_request": false,
+        "followed_by": true,
+        "incoming_request": false,
+        "is_restricted": false,
+        "is_bestie": false
+       }
+      }
+     },
+     {
+      "node": {
+       "pk": "USER_PK",
+       "id": "USER_PK",
+       "username": "username",
+       "full_name": "Full Name",
+       "is_private": false,
+       "is_verified": false,
+       "profile_pic_url": "https://example.invalid/pic.jpg",
+       "is_unpublished": false,
+       "friendship_status": {
+        "blocking": false,
+        "is_feed_favorite": false,
+        "following": false,
+        "outgoing_request": false,
+        "followed_by": false,
+        "incoming_request": false,
+        "is_restricted": false,
+        "is_bestie": false
+       }
+      }
+     }
+    ]
+   }
+  }
+ }
+}

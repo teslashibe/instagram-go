@@ -1,0 +1,18 @@
+{
+ "data": {
+  "xdt_fbsearch__top_serp_graphql": {
+   "edges": [
+    {
+     "node": {
+      "__typename": "XDTTopSerpMediaGridUnit",
+      "items": []
+     }
+    }
+   ],
+   "page_info": {
+    "end_cursor": null,
+    "has_next_page": false
+   }
+  }
+ }
+}

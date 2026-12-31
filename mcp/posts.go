@@ -7,7 +7,6 @@ import (
 	"github.com/teslashibe/mcptool"
 )
 
-// GetPostInput is the typed input for instagram_get_post.
 type GetPostInput struct {
 	Shortcode string `json:"shortcode" jsonschema:"description=post shortcode (the slug between /p/ or /reel/ and the trailing slash),required"`
 }
@@ -16,7 +15,6 @@ func getPost(ctx context.Context, c *instagram.Client, in GetPostInput) (any, er
 	return c.GetPost(ctx, in.Shortcode)
 }
 
-// GetPostByIDInput is the typed input for instagram_get_post_by_id.
 type GetPostByIDInput struct {
 	MediaID string `json:"media_id" jsonschema:"description=numeric media ID (Post.PK),required"`
 }
@@ -25,7 +23,6 @@ func getPostByID(ctx context.Context, c *instagram.Client, in GetPostByIDInput) 
 	return c.GetPostByID(ctx, in.MediaID)
 }
 
-// GetPostsInput is the typed input for instagram_get_posts.
 type GetPostsInput struct {
 	UserID string `json:"user_id" jsonschema:"description=numeric Instagram user ID whose timeline posts to fetch,required"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"description=maximum posts to return,minimum=1,maximum=50,default=12"`
@@ -39,7 +36,6 @@ func getPosts(ctx context.Context, c *instagram.Client, in GetPostsInput) (any, 
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// GetReelsInput is the typed input for instagram_get_reels.
 type GetReelsInput struct {
 	UserID string `json:"user_id" jsonschema:"description=numeric Instagram user ID whose reels to fetch,required"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"description=maximum reels to return,minimum=1,maximum=50,default=12"`
@@ -53,7 +49,6 @@ func getReels(ctx context.Context, c *instagram.Client, in GetReelsInput) (any, 
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// GetTaggedPostsInput is the typed input for instagram_get_tagged_posts.
 type GetTaggedPostsInput struct {
 	UserID string `json:"user_id" jsonschema:"description=numeric Instagram user ID; returns posts the user is tagged in,required"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"description=maximum posts to return,minimum=1,maximum=50,default=12"`
@@ -67,7 +62,6 @@ func getTaggedPosts(ctx context.Context, c *instagram.Client, in GetTaggedPostsI
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// GetTimelineInput is the typed input for instagram_get_timeline.
 type GetTimelineInput struct {
 	Limit int `json:"limit,omitempty" jsonschema:"description=maximum posts to return from the home timeline,minimum=1,maximum=50,default=12"`
 }
@@ -80,7 +74,6 @@ func getTimeline(ctx context.Context, c *instagram.Client, in GetTimelineInput) 
 	return mcptool.PageOf(items, "", effectiveLimit(in.Limit)), nil
 }
 
-// GetExploreInput is the typed input for instagram_get_explore.
 type GetExploreInput struct {
 	Limit int `json:"limit,omitempty" jsonschema:"description=maximum posts to return from the Explore feed,minimum=1,maximum=50,default=12"`
 }
