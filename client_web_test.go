@@ -628,3 +628,81 @@ func TestHumanGapDistribution(t *testing.T) {
 	}
 	t.Logf("p10=%v p50=%v p90=%v p99=%v max=%v", pct(10), pct(50), pct(90), pct(99), vals[len(vals)-1])
 }
+
+func TestStalePageTokenReloadsSessionOnce(t *testing.T) {
+	calls := 0
+	transport := &webTransport{handler: func(rec recordedRequest) (int, string) {
+		switch rec.path {
+		case "/":
+			return 200, testBootstrapHTML()
+		case "/api/graphql":
+			calls++
+			if calls == 1 {
+				return 400, "{\"message\":\"csrf token mismatch\",\"status\":\"fail\"}"
+			}
+			return 200, "{\"data\":{\"user\":{\"pk\":\"1\",\"username\":\"u\"}}}"
+		}
+		return 404, "{}"
+	}}
+	c := newWebTestClient(t, transport, WithMinRequestGap(0))
+	if _, err := c.GetProfileByID(context.Background(), "1"); err != nil {
+		t.Fatalf("GetProfileByID after refresh: %v", err)
+	}
+	var paths []string
+	for _, r := range transport.requests() {
+		paths = append(paths, r.path)
+	}
+	want := []string{"/", "/api/graphql", "/", "/api/graphql"}
+	if len(paths) != len(want) {
+		t.Fatalf("request sequence = %v, want %v", paths, want)
+	}
+	for i := range want {
+		if paths[i] != want[i] {
+			t.Fatalf("request sequence = %v, want %v", paths, want)
+		}
+	}
+}
+
+func TestRateLimitDoesNotReloadSession(t *testing.T) {
+	transport := &webTransport{handler: func(rec recordedRequest) (int, string) {
+		return 400, "{\"message\":\"feedback_required\",\"is_spam\":true,\"status\":\"fail\"}"
+	}}
+	c := seededClient(t, transport)
+	_, err := c.graphQLData(context.Background(), opProfilePageContent, profileContentVars("1"), false, routeProfile)
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("error = %v, want ErrRateLimited", err)
+	}
+	if len(transport.requests()) != 1 {
+		t.Fatalf("a rate limit must not reload the session; requests = %d", len(transport.requests()))
+	}
+}
+
+func TestAccountReadsFallBackToProfileQuery(t *testing.T) {
+	transport := &webTransport{handler: func(rec recordedRequest) (int, string) {
+		switch {
+		case rec.method == http.MethodGet && rec.path == "/":
+			return 200, testBootstrapHTML()
+		case rec.method == http.MethodGet && rec.path == currentAccountPath:
+			return 200, "{\"message\":\"We're sorry, but something went wrong. Please try again.\",\"status\":\"fail\"}"
+		case rec.path == webGraphQLPath:
+			return 200, strings.ReplaceAll(fixture(t, "web_profile_page_content.json"), "787132", "123")
+		}
+		return 404, "{}"
+	}}
+	c := newWebTestClient(t, transport, WithMinRequestGap(0))
+	account, err := c.GetCurrentAccount(context.Background())
+	if err != nil {
+		t.Fatalf("GetCurrentAccount: %v", err)
+	}
+	if account.Username != "natgeo" || account.IsPrivate || account.Profile.FullName == "" || account.Profile.Biography == "" {
+		t.Fatalf("account = %#v", account)
+	}
+	settings, err := c.GetAccountSettings(context.Background())
+	if err != nil || settings.AccountID != "123" {
+		t.Fatalf("GetAccountSettings = %#v, %v", settings, err)
+	}
+	professional, err := c.GetProfessionalAccountState(context.Background())
+	if err != nil || !professional.IsBusiness {
+		t.Fatalf("GetProfessionalAccountState = %#v, %v", professional, err)
+	}
+}

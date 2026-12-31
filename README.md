@@ -93,18 +93,16 @@ Every method below talks to the web operations the Instagram web app used on 31 
 | Session | `RateLimit`, `WaitForCooldown` |
 | MCP | `mcp.Provider` wraps the client as 70 tools; `meta/mcp` adds 13 tools for the Meta Graph API |
 
-The account, messaging and publishing methods still send Instagram's mobile REST requests through the mobile request profile (`WithAPIHost`, `WithAPIUserAgent`, `WithAPIAppID` apply to them). They have unit tests against captured responses but have not been checked against the live service since the web protocol change. `Login` still needs the social-login sidecar.
+The account, messaging and publishing methods still send Instagram's mobile REST requests through the mobile request profile (`WithAPIHost`, `WithAPIUserAgent`, `WithAPIAppID` apply to them). With a web session, Instagram answers those routes with a generic failure, so `GetCurrentAccount`, `GetAccountSettings` and `GetProfessionalAccountState` read the same fields from the profile query when the mobile route fails. Account writes, direct message reads and sends, and publishing have unit tests against captured responses but do not work with a web session today. `Login` still needs the social-login sidecar.
 
-### Where the web client falls short
+### Highlights and long runs
 
-- `Search`, `SearchUsers`, `SearchTypeaheadUsers` and `KeywordTypeahead` read the web search box, which returns accounts and keyword suggestions. `SearchResult.Hashtags` and `Places` are empty, and `SearchLocations` returns an empty list.
-- `GetHashtag` resolves the tag id only; the web client no longer shows a tag's media count. `FollowHashtag` and `UnfollowHashtag` return an error because the web client has no control for them.
-- `GetHashtagPosts` and `GetHashtagTopPosts` read the same ranked keyword results for `#name`; the web client has no separate recent and top tabs.
-- `GetLocation` reads the location from the most recent geotagged post there.
-- `GetFollowers` and `GetFollowing` use a REST route Instagram throttles with HTTP 429 at times. The client waits out the cooldown and tries again.
-- `LikeComment` and `UnlikeComment` send the same toggle the web client sends; check `Comment.HasLikedComment` first.
-- `LikePost` and `UnlikePost` first read the post for the tracking token the web client sends with a like, so each costs one read and one write.
-- `GetPosts` needs the username that the web posts query takes, so its first page resolves the user id with one profile query.
+- `GetHighlights` lists a user's highlight trays; pass a tray id to `GetReelsMedia` to load its items.
+- If Instagram rejects a page token part way through a run, the client reloads the session tokens once and repeats the call. A rate limit does not trigger a reload.
+
+### Not covered
+
+Notifications, saved posts and collections, the blocked list and close friends.
 
 ## Rate limiting
 

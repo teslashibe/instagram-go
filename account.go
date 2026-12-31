@@ -68,17 +68,9 @@ func (c *Client) GetProfessionalAccountState(ctx context.Context) (*Professional
 }
 
 func (c *Client) readAccountContract(ctx context.Context) (accountContract, error) {
-	q := url.Values{"edit": {"true"}}
-	var envelope accountEnvelope
-	if err := c.doJSON(ctx, http.MethodGet, currentAccountPath, q, &requestOptions{Host: requestHostAPI}, &envelope); err != nil {
+	fields, err := c.accountFields(ctx)
+	if err != nil {
 		return accountContract{}, err
-	}
-	if len(envelope.User) == 0 || string(envelope.User) == "null" {
-		return accountContract{}, fmt.Errorf("%w: current account response missing user", ErrUnexpectedResponse)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(envelope.User, &fields); err != nil {
-		return accountContract{}, fmt.Errorf("%w: parse current account: %v", ErrUnexpectedResponse, err)
 	}
 	id := stringifyID(fields["pk_id"], fields["pk"], fields["id"])
 	if id == "" {
@@ -382,6 +374,31 @@ func (c *Client) UpdateProfessionalSettings(ctx context.Context, p UpdateProfess
 		return nil, precondition("professional_settings", "post-write state did not match after value")
 	}
 	return &AccountMutationResult[ProfessionalSettings]{AccountID: verified.AccountID, Before: *p.Before, After: *p.After, Verified: true}, nil
+}
+
+func (c *Client) accountFields(ctx context.Context) (map[string]json.RawMessage, error) {
+	q := url.Values{"edit": {"true"}}
+	var envelope accountEnvelope
+	restErr := c.doJSON(ctx, http.MethodGet, currentAccountPath, q, &requestOptions{Host: requestHostAPI}, &envelope)
+	if restErr == nil && len(envelope.User) > 0 && string(envelope.User) != "null" {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(envelope.User, &fields); err != nil {
+			return nil, fmt.Errorf("%w: parse current account: %v", ErrUnexpectedResponse, err)
+		}
+		return fields, nil
+	}
+	u, err := c.GetProfileByID(ctx, c.cookies.DSUserID)
+	if err != nil {
+		if restErr != nil {
+			return nil, restErr
+		}
+		return nil, fmt.Errorf("%w: current account response missing user", ErrUnexpectedResponse)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(u.Raw, &fields); err != nil {
+		return nil, fmt.Errorf("%w: parse current account: %v", ErrUnexpectedResponse, err)
+	}
+	return fields, nil
 }
 
 func (c *Client) accountWrite(ctx context.Context, path string, form url.Values) error {

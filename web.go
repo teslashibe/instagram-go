@@ -5,6 +5,7 @@ import (
 	crand "crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -246,6 +247,25 @@ func (c *Client) graphQLData(ctx context.Context, op graphqlOperation, vars map[
 	if err := c.bootstrapWebSession(ctx); err != nil {
 		return nil, err
 	}
+	varsJSON, err := json.Marshal(vars)
+	if err != nil {
+		return nil, fmt.Errorf("%w: encode variables: %v", ErrUnexpectedResponse, err)
+	}
+	data, err := c.graphQLOnce(ctx, op, varsJSON, isWrite, route)
+	if err != nil && !isWrite && isStaleWebSession(err) {
+		c.refreshWebSession()
+		data, err = c.graphQLOnce(ctx, op, varsJSON, isWrite, route)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func (c *Client) graphQLOnce(ctx context.Context, op graphqlOperation, varsJSON []byte, isWrite bool, route string) (json.RawMessage, error) {
+	if err := c.bootstrapWebSession(ctx); err != nil {
+		return nil, err
+	}
 	c.webMu.Lock()
 	w := c.web
 	c.webMu.Unlock()
@@ -253,10 +273,6 @@ func (c *Client) graphQLData(ctx context.Context, op graphqlOperation, vars map[
 		return nil, fmt.Errorf("%w: web session unavailable", ErrUnexpectedResponse)
 	}
 	reqID, mutID := w.nextRequest(isWrite)
-	varsJSON, err := json.Marshal(vars)
-	if err != nil {
-		return nil, fmt.Errorf("%w: encode variables: %v", ErrUnexpectedResponse, err)
-	}
 	form := w.baseForm(reqID, route)
 	form.Set("fb_api_req_friendly_name", op.FriendlyName)
 	form.Set("server_timestamps", "true")
@@ -272,6 +288,29 @@ func (c *Client) graphQLData(ctx context.Context, op graphqlOperation, vars map[
 		return nil, err
 	}
 	return extractGraphQLData(body)
+}
+
+func (c *Client) refreshWebSession() {
+	c.webMu.Lock()
+	c.web = nil
+	c.webMu.Unlock()
+}
+
+func isStaleWebSession(err error) bool {
+	if errors.Is(err, ErrCSRF) {
+		return true
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	body := strings.ToLower(apiErr.Body)
+	for _, word := range []string{"csrf", "dtsg", "lsd", "jazoest"} {
+		if strings.Contains(body, word) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Client) graphQL(ctx context.Context, op graphqlOperation, vars map[string]any, out any, isWrite bool, route string) error {
