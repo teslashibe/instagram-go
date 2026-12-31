@@ -635,15 +635,44 @@ func (c *Client) sleepBackoff(ctx context.Context, attempt int) {
 	}
 }
 
+func humanGap(gap time.Duration) time.Duration {
+	total := time.Duration(float64(gap) * (1 + rand.ExpFloat64()*0.9))
+	if total > gap*5 {
+		total = gap * 5
+	}
+	roll := rand.Float64()
+	pauseScale := 1.0
+	if gap < 4*time.Second {
+		pauseScale = float64(gap) / float64(4*time.Second)
+	}
+	switch {
+	case roll < 0.08:
+		total += time.Duration(rand.ExpFloat64() * float64(30*time.Second) * pauseScale)
+	case roll < 0.14:
+		total += time.Duration(rand.Float64() * float64(6*time.Second) * pauseScale)
+	}
+	if total < gap {
+		total = gap
+	}
+	return total + time.Duration(rand.Int63n(int64(gap)/4+1))
+}
+
 func (c *Client) waitForGap(ctx context.Context, isWrite bool) error {
+	gap := c.minGap
+	if isWrite {
+		gap = c.writeGap
+	}
+	if c.jitter && gap > 0 {
+		gap = humanGap(gap)
+	}
 	if isWrite {
 		c.writeMu.Lock()
 		defer c.writeMu.Unlock()
-		if c.writeGap > 0 && !c.lastWriteAt.IsZero() {
+		if gap > 0 && !c.lastWriteAt.IsZero() {
 			elapsed := time.Since(c.lastWriteAt)
-			if elapsed < c.writeGap {
+			if elapsed < gap {
 				select {
-				case <-time.After(c.writeGap - elapsed):
+				case <-time.After(gap - elapsed):
 				case <-ctx.Done():
 					return ctx.Err()
 				}
@@ -654,11 +683,11 @@ func (c *Client) waitForGap(ctx context.Context, isWrite bool) error {
 	}
 	c.gapMu.Lock()
 	defer c.gapMu.Unlock()
-	if c.minGap > 0 && !c.lastReqAt.IsZero() {
+	if gap > 0 && !c.lastReqAt.IsZero() {
 		elapsed := time.Since(c.lastReqAt)
-		if elapsed < c.minGap {
+		if elapsed < gap {
 			select {
-			case <-time.After(c.minGap - elapsed):
+			case <-time.After(gap - elapsed):
 			case <-ctx.Done():
 				return ctx.Err()
 			}

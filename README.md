@@ -108,7 +108,14 @@ The account, messaging and publishing methods still send Instagram's mobile REST
 
 ## Rate limiting
 
-Instagram rate limits by behaviour and sends no `Retry-After` headers. The client keeps a minimum gap between requests (4 seconds for reads, 12 seconds for writes), backs off on HTTP 429, "wait a few minutes" bodies and the "Try Again Later" feedback, and refuses further calls during a cooldown (5 minutes for reads, 15 minutes for writes). Tune them with `WithMinRequestGap`, `WithMinWriteGap` and `WithRateLimitCooldown`. One client shares one pacing budget across goroutines.
+Instagram sends no `Retry-After` or `X-RateLimit-*` headers, so the client cannot read a quota or a wait time from the response. It paces every request instead:
+
+- A minimum gap of 4 seconds between reads and 12 seconds between writes.
+- Each gap is then scaled by a heavy-tailed random factor: most requests wait a little longer than the minimum, some go quicker, and about one request in eleven is followed by a pause of a few seconds to a minute. The rhythm never repeats a fixed pattern.
+- On HTTP 429, a "wait a few minutes" body or a "Try Again Later" reply, the client refuses further calls for 5 minutes (reads) or 15 minutes for writes.
+- One client shares one pacing budget across goroutines.
+
+Tune it with `WithMinRequestGap`, `WithMinWriteGap`, `WithRateLimitCooldown` and `WithJitter(false)` to turn the random pacing off. `RateLimit()` reports the last signals Instagram sent (`X-IG-Capacity-Level`, peak flags, connection quality) and any active cooldown; use it to monitor, not to decide how long to wait.
 
 Errors wrap sentinels you can match with `errors.Is`: `ErrInvalidAuth`, `ErrSessionExpired`, `ErrRateLimited`, `ErrWriteSoftBlock`, `ErrChallengeRequired`, `ErrNotFound`, `ErrPrivateAccount`, `ErrMediaUnavailable`, `ErrCSRF` and `ErrUnexpectedResponse`. HTTP failures are also an `*APIError`.
 

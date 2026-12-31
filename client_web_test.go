@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -561,4 +562,69 @@ func TestLikePostSendsTrackingToken(t *testing.T) {
 	if !strings.Contains(unlike, "\"tracking_token\":\"TOKEN\"") {
 		t.Fatalf("unlike variables = %s", unlike)
 	}
+}
+
+func TestPacingStretchesGapsWithJitter(t *testing.T) {
+	var times []time.Time
+	transport := &webTransport{handler: func(rec recordedRequest) (int, string) {
+		times = append(times, time.Now())
+		return 200, "{\"data\":{\"user\":{\"pk\":\"1\",\"username\":\"u\"}}}"
+	}}
+	c := seededClient(t, transport, WithMinRequestGap(40*time.Millisecond))
+	for i := 0; i < 6; i++ {
+		if _, err := c.GetProfileByID(context.Background(), "1"); err != nil {
+			t.Fatalf("GetProfileByID: %v", err)
+		}
+	}
+	if len(times) != 6 {
+		t.Fatalf("requests = %d", len(times))
+	}
+	gaps := map[time.Duration]bool{}
+	for i := 1; i < len(times); i++ {
+		g := times[i].Sub(times[i-1])
+		if g < 40*time.Millisecond {
+			t.Fatalf("gap %v under the minimum", g)
+		}
+		gaps[g/time.Millisecond] = true
+	}
+	if len(gaps) < 3 {
+		t.Fatalf("gaps look fixed: %v", gaps)
+	}
+}
+
+func TestPacingWithoutJitterKeepsMinimumGap(t *testing.T) {
+	var times []time.Time
+	transport := &webTransport{handler: func(rec recordedRequest) (int, string) {
+		times = append(times, time.Now())
+		return 200, "{\"data\":{\"user\":{\"pk\":\"1\",\"username\":\"u\"}}}"
+	}}
+	c := seededClient(t, transport, WithMinRequestGap(30*time.Millisecond), WithJitter(false))
+	for i := 0; i < 4; i++ {
+		_, _ = c.GetProfileByID(context.Background(), "1")
+	}
+	for i := 1; i < len(times); i++ {
+		if g := times[i].Sub(times[i-1]); g < 30*time.Millisecond || g > 200*time.Millisecond {
+			t.Fatalf("gap %v outside 30ms to 200ms without jitter", g)
+		}
+	}
+}
+
+func TestHumanGapDistribution(t *testing.T) {
+	base := 4 * time.Second
+	var vals []time.Duration
+	for i := 0; i < 500; i++ {
+		vals = append(vals, humanGap(base))
+	}
+	sort.Slice(vals, func(i, j int) bool { return vals[i] < vals[j] })
+	pct := func(p int) time.Duration { return vals[p*len(vals)/100] }
+	if pct(10) < base || pct(50) >= pct(90) {
+		t.Fatalf("spread too narrow: p10=%v p50=%v p90=%v", pct(10), pct(50), pct(90))
+	}
+	if pct(50) <= base+300*time.Millisecond {
+		t.Fatalf("median too close to the minimum: %v", pct(50))
+	}
+	if pct(95) < 2*base {
+		t.Fatalf("tail too short: p95=%v", pct(95))
+	}
+	t.Logf("p10=%v p50=%v p90=%v p99=%v max=%v", pct(10), pct(50), pct(90), pct(99), vals[len(vals)-1])
 }

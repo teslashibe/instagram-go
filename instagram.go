@@ -67,6 +67,7 @@ type Client struct {
 	readCooldown              time.Duration
 	writeCooldown             time.Duration
 	skipValidation            bool
+	jitter                    bool
 	maxPhotoUploadBytes       int64
 	maxVideoUploadBytes       int64
 	uploadTimeout             time.Duration
@@ -197,6 +198,14 @@ func WithMinRequestGap(d time.Duration) Option {
 	return func(c *Client) { c.minGap = d }
 }
 
+// WithJitter turns random pacing on or off. On by default: each minimum gap is
+// scaled by a heavy-tailed random factor, most requests land near the minimum,
+// some run quicker and about one in eleven is followed by a long pause, so the
+// request rhythm never repeats a fixed pattern.
+func WithJitter(enabled bool) Option {
+	return func(c *Client) { c.jitter = enabled }
+}
+
 func WithMinWriteGap(d time.Duration) Option {
 	return func(c *Client) { c.writeGap = d }
 }
@@ -273,6 +282,7 @@ func New(cookies Cookies, opts ...Option) (*Client, error) {
 		uploadTimeout:       defaultUploadTimeout,
 		processingTimeout:   defaultProcessingTimeout,
 		rateState:           RateLimitState{CapacityLevel: -1},
+		jitter:              true,
 		usernames:           map[string]string{},
 	}
 
