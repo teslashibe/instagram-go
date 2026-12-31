@@ -15,6 +15,14 @@ const (
 	bloksCloseFriendsApp    = "com.instagram.portable_settings.privacy.close_friends_screen_v2"
 )
 
+type SavedCollection struct {
+	ID         string          "json:\"id\""
+	Name       string          "json:\"name,omitempty\""
+	MediaCount int             "json:\"media_count\""
+	Cover      *Post           "json:\"cover,omitempty\""
+	Raw        json.RawMessage "json:\"-\""
+}
+
 type Notification struct {
 	ID        string          "json:\"id,omitempty\""
 	Type      string          "json:\"type,omitempty\""
@@ -24,29 +32,55 @@ type Notification struct {
 	Raw       json.RawMessage "json:\"-\""
 }
 
-func (c *Client) GetSavedPosts() *Iterator[*Post] {
-	return newIterator(func(ctx context.Context, cursor string) (Page[*Post], error) {
-		vars := map[string]any{
-			"collection_types": []string{"ALL_MEDIA_AUTO_COLLECTION", "PLAYLIST_AUTO_COLLECTION", "MEDIA", "AUDIO_AUTO_COLLECTION"},
-			"first":            12,
+func (c *Client) GetSavedCollections(ctx context.Context) ([]*SavedCollection, error) {
+	vars := map[string]any{
+		"collection_types": []string{"ALL_MEDIA_AUTO_COLLECTION", "PLAYLIST_AUTO_COLLECTION", "MEDIA", "AUDIO_AUTO_COLLECTION"},
+		"first":            12,
+	}
+	data, err := c.graphQLData(ctx, opSavedPosts, vars, false, routeProfile)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Viewer *struct {
+			Collections *struct {
+				Edges []struct {
+					Node json.RawMessage "json:\"node\""
+				} "json:\"edges\""
+			} "json:\"collections_unified_with_auto_collections\""
+		} "json:\"viewer\""
+	}
+	if err := json.Unmarshal(data, &resp); err != nil {
+		return nil, fmt.Errorf("%w: saved collections: %v", ErrUnexpectedResponse, err)
+	}
+	out := make([]*SavedCollection, 0)
+	if resp.Viewer == nil || resp.Viewer.Collections == nil {
+		return out, nil
+	}
+	for _, e := range resp.Viewer.Collections.Edges {
+		var node struct {
+			ID     string "json:\"collection_id\""
+			Name   string "json:\"collection_name\""
+			Count  int    "json:\"collection_media_count\""
+			Covers []struct {
+				Media json.RawMessage "json:\"media\""
+			} "json:\"cover_media_list\""
 		}
-		if cursor != "" {
-			vars["after"] = cursor
+		if err := json.Unmarshal(e.Node, &node); err != nil || node.ID == "" {
+			continue
 		}
-		data, err := c.graphQLData(ctx, opSavedPosts, vars, false, routeProfile)
-		if err != nil {
-			return Page[*Post]{}, err
+		col := &SavedCollection{ID: node.ID, Name: node.Name, MediaCount: node.Count, Raw: e.Node}
+		for _, cover := range node.Covers {
+			if len(cover.Media) > 0 && string(cover.Media) != "null" {
+				if p, err := parsePost(cover.Media); err == nil {
+					col.Cover = p
+					break
+				}
+			}
 		}
-		raws, next, more := collectPostNodes(data)
-		page, err := parsePostList(raws, next, more)
-		if err != nil {
-			return Page[*Post]{}, err
-		}
-		if !more {
-			page.NextCursor = ""
-		}
-		return page, nil
-	})
+		out = append(out, col)
+	}
+	return out, nil
 }
 
 func (c *Client) GetNotifications(ctx context.Context) ([]*Notification, error) {
@@ -58,14 +92,14 @@ func (c *Client) GetNotifications(ctx context.Context) ([]*Notification, error) 
 }
 
 func (c *Client) GetBlockedAccounts(ctx context.Context) ([]*User, error) {
-	return c.bloksUsers(ctx, bloksBlockedAccountsApp, "action")
+	return c.bloksUsers(ctx, bloksBlockedAccountsApp, "action", bloksBlockedParams, "comet.igweb.PolarisBlockedAccountsSettingsRoute")
 }
 
 func (c *Client) GetCloseFriends(ctx context.Context) ([]*User, error) {
-	return c.bloksUsers(ctx, bloksCloseFriendsApp, "app")
+	return c.bloksUsers(ctx, bloksCloseFriendsApp, "app", "", "comet.igweb.PolarisCloseFriendsSettingsRoute")
 }
 
-func (c *Client) bloksUsers(ctx context.Context, app, kind string) ([]*User, error) {
+func (c *Client) bloksUsers(ctx context.Context, app, kind, params, route string) ([]*User, error) {
 	if err := c.bootstrapWebSession(ctx); err != nil {
 		return nil, err
 	}
@@ -80,8 +114,8 @@ func (c *Client) bloksUsers(ctx context.Context, app, kind string) ([]*User, err
 	q.Set("appid", app)
 	q.Set("type", kind)
 	q.Set("__bkv", webBloksVersion)
-	form := w.baseForm(reqID, routeProfile)
-	form.Del("__crn")
+	form := w.baseForm(reqID, route)
+	form.Set("params", params)
 	body, _, err := c.doRaw(ctx, http.MethodPost, webBloksPath+"?"+q.Encode(), nil, &requestOptions{FormBody: form, Referer: c.wwwHost + "/accounts/edit/"})
 	if err != nil {
 		return nil, err
@@ -91,76 +125,13 @@ func (c *Client) bloksUsers(ctx context.Context, app, kind string) ([]*User, err
 
 const webBloksVersion = "267deda8f69a9cc0fb28979c97e7be0752d19fff71f75baaa40176a08ac05b56"
 
-func collectPostNodes(data json.RawMessage) ([]json.RawMessage, string, bool) {
-	var generic any
-	if json.Unmarshal(data, &generic) != nil {
-		return nil, "", false
-	}
-	var raws []json.RawMessage
-	var walk func(v any)
-	walk = func(v any) {
-		switch t := v.(type) {
-		case map[string]any:
-			if media, ok := t["media"].(map[string]any); ok {
-				walk(media)
-				return
-			}
-			if hasCodeAndPK(t) {
-				if b, err := json.Marshal(t); err == nil {
-					raws = append(raws, b)
-				}
-				return
-			}
-			for _, val := range t {
-				walk(val)
-			}
-		case []any:
-			for _, val := range t {
-				walk(val)
-			}
-		}
-	}
-	walk(generic)
-	next, more := connectionCursor(generic)
-	return raws, next, more
-}
+const bloksBlockedParams = "{\"container_id_of_list\":1109319538,\"container_id_of_rows\":1109319539}"
 
 func hasCodeAndPK(t map[string]any) bool {
 	code, _ := t["code"].(string)
 	_, hasPK := t["pk"]
 	_, hasType := t["media_type"]
 	return code != "" && hasPK && hasType
-}
-
-func connectionCursor(generic any) (string, bool) {
-	var end string
-	var more bool
-	var walk func(v any)
-	walk = func(v any) {
-		switch t := v.(type) {
-		case map[string]any:
-			if pi, ok := t["page_info"].(map[string]any); ok {
-				if s, ok := pi["end_cursor"].(string); ok && s != "" {
-					end = s
-				}
-				if b, ok := pi["has_next_page"].(bool); ok {
-					more = more || b
-				}
-			}
-			for _, val := range t {
-				walk(val)
-			}
-		case []any:
-			for _, val := range t {
-				walk(val)
-			}
-		}
-	}
-	walk(generic)
-	if !more {
-		return "", false
-	}
-	return end, true
 }
 
 func collectUsers(body []byte) []*User {
@@ -210,41 +181,42 @@ func stringifyAny(vals ...any) string {
 }
 
 func collectNotifications(data json.RawMessage) []*Notification {
-	var generic any
-	if json.Unmarshal(data, &generic) != nil {
+	var resp struct {
+		Inbox *struct {
+			OldStories []struct {
+				ID   string "json:\"pk\""
+				Name string "json:\"notif_name\""
+				Args *struct {
+					Text        string          "json:\"text\""
+					Timestamp   float64         "json:\"timestamp\""
+					ProfileID   json.RawMessage "json:\"profile_id\""
+					ProfileName string          "json:\"profile_name\""
+				} "json:\"args\""
+			} "json:\"old_stories\""
+		} "json:\"xdt_activity_inbox\""
+	}
+	if err := json.Unmarshal(data, &resp); err != nil || resp.Inbox == nil {
 		return nil
 	}
-	seen := map[string]bool{}
-	var out []*Notification
-	var walk func(v any)
-	walk = func(v any) {
-		switch t := v.(type) {
-		case map[string]any:
-			if user, ok := t["user"].(map[string]any); ok {
-				if _, hasTS := t["timestamp"].(float64); hasTS {
-					id := stringifyAny(t["id"], t["node_id"])
-					if id != "" && !seen[id] {
-						seen[id] = true
-						raw, _ := json.Marshal(t)
-						n := &Notification{ID: id, Raw: raw, Timestamp: int64(t["timestamp"].(float64))}
-						n.Type, _ = t["__typename"].(string)
-						n.Text, _ = t["text"].(string)
-						if b, err := json.Marshal(user); err == nil {
-							n.User, _ = parseUser(b)
-						}
-						out = append(out, n)
-					}
+	out := make([]*Notification, 0, len(resp.Inbox.OldStories))
+	for _, story := range resp.Inbox.OldStories {
+		n := &Notification{ID: story.ID, Type: story.Name}
+		if story.Args != nil {
+			n.Text = story.Args.Text
+			n.Timestamp = int64(story.Args.Timestamp)
+			user := &User{Username: story.Args.ProfileName}
+			if len(story.Args.ProfileID) > 0 {
+				var id string
+				var numeric float64
+				if json.Unmarshal(story.Args.ProfileID, &id) == nil {
+					user.ID = id
+				} else if json.Unmarshal(story.Args.ProfileID, &numeric) == nil {
+					user.ID = strconv.FormatInt(int64(numeric), 10)
 				}
 			}
-			for _, val := range t {
-				walk(val)
-			}
-		case []any:
-			for _, val := range t {
-				walk(val)
-			}
+			n.User = user
 		}
+		out = append(out, n)
 	}
-	walk(generic)
 	return out
 }

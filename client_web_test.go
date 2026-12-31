@@ -738,50 +738,35 @@ func TestBloksUsersUsesWebSessionAndAppID(t *testing.T) {
 }
 
 func TestCollectNotificationsFromActivityFeed(t *testing.T) {
-	data := json.RawMessage("{\"feed\":{\"edges\":[{\"node\":{\"id\":\"n1\",\"__typename\":\"ActivityStory\",\"user\":{\"pk\":\"9\",\"username\":\"liker\"},\"text\":\"liked your post\",\"timestamp\":1700000000}},{\"node\":{\"id\":\"n2\",\"user\":{\"pk\":\"10\",\"username\":\"other\"},\"timestamp\":1700000001}}]}}")
+	data := json.RawMessage("{\"xdt_activity_inbox\":{\"old_stories\":[{\"pk\":\"n1\",\"notif_name\":\"story_like\",\"args\":{\"text\":\"X liked your story\",\"timestamp\":1798409126.5,\"profile_id\":\"9\",\"profile_name\":\"liker\"}},{\"pk\":\"n2\",\"notif_name\":\"user_followed\",\"args\":{\"text\":\"Y started following you\",\"timestamp\":1798400000,\"profile_id\":10,\"profile_name\":\"follower\"}}]}}")
 	ns := collectNotifications(data)
-	if len(ns) != 2 || ns[0].ID != "n1" || ns[0].User.Username != "liker" || ns[0].Text != "liked your post" || ns[0].Timestamp != 1700000000 {
+	if len(ns) != 2 || ns[0].ID != "n1" || ns[0].Type != "story_like" || ns[0].User.ID != "9" || ns[0].User.Username != "liker" || ns[0].Text != "X liked your story" || ns[0].Timestamp != 1798409126 {
 		t.Fatalf("notifications = %#v", ns)
 	}
-	if ns[1].User.Username != "other" {
+	if ns[1].User.ID != "10" || ns[1].Type != "user_followed" {
 		t.Fatalf("second = %#v", ns[1])
 	}
-}
-
-func TestCollectPostsFromSavedConnection(t *testing.T) {
-	data := json.RawMessage("{\"xdt_api__v1__saved_connection\":{\"edges\":[{\"node\":{\"media\":{\"pk\":\"7\",\"code\":\"ABC\",\"media_type\":1,\"caption\":{\"text\":\"x\"}}}}],\"page_info\":{\"end_cursor\":\"NEXT_SAVED\",\"has_next_page\":true}}}")
-	raws, next, more := collectPostNodes(data)
-	if len(raws) != 1 || !more || next != "NEXT_SAVED" {
-		t.Fatalf("posts=%d next=%q more=%v", len(raws), next, more)
-	}
-	p, err := parsePost(raws[0])
-	if err != nil || p.PK != "7" || p.Code != "ABC" {
-		t.Fatalf("post = %#v, %v", p, err)
+	if collectNotifications(json.RawMessage("{\"data\":{}}")) != nil {
+		t.Fatal("an inbox without stories must return no notifications")
 	}
 }
 
-func TestSavedPostsQueryAndCursor(t *testing.T) {
-	requests := 0
+func TestSavedCollectionsParseCollectionsAndCovers(t *testing.T) {
 	transport := &webTransport{handler: func(rec recordedRequest) (int, string) {
 		if rec.form.Get("fb_api_req_friendly_name") != opSavedPosts.FriendlyName {
 			t.Errorf("friendly = %q", rec.form.Get("fb_api_req_friendly_name"))
 		}
-		requests++
-		if requests == 1 {
-			return 200, "{\"data\":{\"edges\":[{\"node\":{\"media\":{\"pk\":\"7\",\"code\":\"ABC\",\"media_type\":1}}}],\"page_info\":{\"end_cursor\":\"NEXT_SAVED\",\"has_next_page\":true}}}"
-		}
-		if !strings.Contains(rec.form.Get("variables"), "\"after\":\"NEXT_SAVED\"") {
-			t.Errorf("second page variables = %s", rec.form.Get("variables"))
-		}
-		return 200, "{\"data\":{\"edges\":[],\"page_info\":{\"end_cursor\":null,\"has_next_page\":false}}}"
+		return 200, "{\"data\":{\"viewer\":{\"collections_unified_with_auto_collections\":{\"edges\":[{\"node\":{\"collection_id\":\"c1\",\"collection_name\":\"Saved\",\"collection_media_count\":3,\"cover_media_list\":[{\"media\":{\"pk\":\"7\",\"code\":\"ABC\",\"media_type\":1}},{\"media\":null}]}},{\"node\":{\"collection_id\":\"c2\",\"collection_name\":\"Later\",\"collection_media_count\":0,\"cover_media_list\":[]}}]}}}}"
 	}}
 	c := seededClient(t, transport)
-	posts, cursor, err := collectPosts(context.Background(), c.GetSavedPosts().WithMaxPages(1))
-	if err != nil || len(posts) != 1 || cursor == "" {
-		t.Fatalf("first page = %d posts cursor=%q err=%v", len(posts), cursor, err)
+	cols, err := c.GetSavedCollections(context.Background())
+	if err != nil || len(cols) != 2 {
+		t.Fatalf("GetSavedCollections = %#v, %v", cols, err)
 	}
-	second, _, err := collectPosts(context.Background(), c.GetSavedPosts().WithCursor(cursor).WithMaxPages(1))
-	if err != nil || len(second) != 0 || requests != 2 {
-		t.Fatalf("second page = %d err=%v requests=%d", len(second), err, requests)
+	if cols[0].ID != "c1" || cols[0].Name != "Saved" || cols[0].MediaCount != 3 || cols[0].Cover == nil || cols[0].Cover.Code != "ABC" {
+		t.Fatalf("first = %#v cover=%#v", cols[0], cols[0].Cover)
+	}
+	if cols[1].Cover != nil {
+		t.Fatalf("second = %#v", cols[1])
 	}
 }

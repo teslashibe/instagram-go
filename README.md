@@ -89,13 +89,15 @@ Every method below talks to the web operations the Instagram web app used on 31 
 | Stories | `GetStoryTray`, `GetUserStories`, `GetReelsMedia`, `GetHighlights`, `MarkStorySeen` |
 | Hashtags and locations | `GetHashtag`, `GetHashtagPosts`, `GetHashtagTopPosts`, `GetHashtagClips`, `GetLocation`, `GetLocationPosts`, `GetLocationTopPosts` |
 | Search | `Search`, `SearchUsers`, `SearchTypeaheadUsers`, `KeywordTypeahead`, `SearchPosts`, `SearchKeywordPosts`, `SearchReels`, `SearchAccounts` |
-| Account and lists | `GetCurrentAccount`, `GetAccountSettings`, `GetProfessionalAccountState`, `GetSavedPosts`, `GetNotifications`, `GetBlockedAccounts`, `GetCloseFriends` |
+| Account and lists | `GetCurrentAccount`, `GetAccountSettings`, `GetProfessionalAccountState`, `GetSavedCollections`, `GetNotifications`, `GetBlockedAccounts`, `GetCloseFriends` |
 | Messaging | `GetDirectInbox`, `GetDirectThread`, `SendDirectText` |
 | Account writes and publishing | `UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`, `PublishPhoto`, `PublishReel`, `PublishStory`, `DeleteMedia` |
 | Session | `RateLimit`, `WaitForCooldown` |
 | MCP | `mcp.Provider` wraps the client as 74 tools; `meta/mcp` adds 13 tools for the Meta Graph API |
 
 Messaging runs on the web operations: `GetDirectInbox` lists threads, `GetDirectThread` reads one thread's messages, and `SendDirectText` sends to a thread (or looks up the recipient's thread in the inbox first). Opening a brand-new conversation with someone who has no thread yet is not supported.
+
+`GetNotifications` lists recent notifications with their type, text, time and the account involved. `GetSavedCollections` lists the saved collections with cover posts. `GetBlockedAccounts` and `GetCloseFriends` read the settings pages the web app uses, which Instagram serves through its Bloks system.
 
 Account writes (`UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`) and publishing still send Instagram's mobile REST requests, which fail with a web session; they have unit tests against captured responses only. `GetCurrentAccount`, `GetAccountSettings` and `GetProfessionalAccountState` read the profile query when the mobile account route fails. `Login` still needs the social-login sidecar.
 
@@ -106,7 +108,7 @@ Account writes (`UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings
 
 ### Not covered
 
-Starting a new direct conversation, changing the blocked list or close friends, and posting or publishing media.
+Starting a new direct conversation, the posts inside a saved collection, changing the blocked list or close friends, and posting or publishing media.
 
 ## Rate limiting
 
