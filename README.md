@@ -103,7 +103,7 @@ Publishing uses the web app's own upload and configure calls and works with a we
 
 `PublishStory` is built on the same upload pattern but has not been verified: Instagram's web app does not offer story creation to the account used for the live checks, so there was no request to compare against.
 
-Account writes (`UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings`) still send Instagram's mobile REST requests, which fail with a web session; they have unit tests against captured responses only. `GetCurrentAccount`, `GetAccountSettings` and `GetProfessionalAccountState` read the profile query when the mobile account route fails. `Login` still needs the social-login sidecar.
+`GetCurrentAccount`, `GetAccountSettings` and `GetProfessionalAccountState` read the profile query when the mobile account route fails. `Login` still needs the social-login sidecar.
 
 ### Highlights and long runs
 
@@ -112,7 +112,19 @@ Account writes (`UpdateProfileFields`, `SetPrivacy`, `UpdateProfessionalSettings
 
 ### Not covered
 
-Starting a new direct conversation, the posts inside a saved collection, changing the blocked list or close friends, multi-photo posts, and verified story publishing.
+These are incomplete:
+
+- Story publishing: `PublishStory` exists but is unverified, since Instagram's web app does not offer story creation to the account used for the live checks, and its MCP tool accepts video only.
+- Multi-photo posts: not built; the web app's flow for them has not been recorded.
+- Starting a direct conversation with someone who has no thread yet.
+- Account settings writes: `UpdateProfileFields`, `SetPrivacy` and `UpdateProfessionalSettings` still send Instagram's mobile requests, which fail with a web session.
+- The posts inside a saved collection.
+- Changing the blocked list or the close friends list.
+
+Checked but with a gap:
+
+- `GetBlockedAccounts` and `GetCloseFriends` read correctly when empty; a list with entries has not been seen.
+- Captions with emojis or hashtags have not been tried.
 
 ## Rate limiting
 
